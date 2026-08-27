@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mls-player-arbitrage"
+version = "0.2.0"
+description = "MLS player valuation and recruitment decision-support system"
+readme = "README.md"
+
+# Pinned to 3.12, not 3.13, by decision at the Phase 1 gate.
+# Rationale: SHAP / LightGBM / CatBoost wheel availability has historically
+# lagged the newest CPython release, and on Windows a missing wheel means a
+# Visual C++ Build Tools source build. See DISCOVERY.md section 1.
+requires-python = ">=3.12,<3.13"
+
+dependencies = [
+    # pandas 3.x is what Phase 2 was built and tested against.
+    "pandas>=3.0,<4",
+    "pyarrow>=16.0",
+    "requests>=2.32",
+    "PyYAML>=6.0",
+    "python-dateutil>=2.9",
+]
+
+[project.optional-dependencies]
+# Not used in Phase 2. Installed now only to verify wheel availability on 3.12,
+# which was the stated reason for pinning the interpreter.
+modeling = [
+    "scikit-learn>=1.5",
+    "lightgbm>=4.5",
+    "xgboost>=2.1",
+    "catboost>=1.2",
+    "shap>=0.46",
+    "matplotlib>=3.9",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["src*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["error::FutureWarning"]

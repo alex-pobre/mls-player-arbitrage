@@ -109,3 +109,9 @@ $RECYCLE.BIN/
 *.sublime-project
 .spyproject/
 .ropeproject/
+
+# ---------------------------------------------------------------------------
+# Generated reports (regenerate with the pipeline; folder structure preserved)
+# ---------------------------------------------------------------------------
+reports/*
+!reports/.gitkeep

@@ -1,0 +1,138 @@
+# ASA-only tier: identical to config.yaml with the Transfermarkt
+# market-value overlay disabled.
+#
+# Phase 1 gate condition 2 requires the pipeline to run end to end and
+# produce a complete deliverable without the overlay. Verify with:
+#
+#   python -m src.data.build_interim --config config/config.overlay_off.yaml
+#   python -m src.data.identity      --config config/config.overlay_off.yaml
+#   python -m src.data.survivorship  --config config/config.overlay_off.yaml
+#   python -m src.data.quality       --config config/config.overlay_off.yaml
+#
+# Redirect paths.interim/processed/reports first if you do not want this to
+# overwrite the primary build.
+
+project:
+  name: mls-player-arbitrage
+  random_seed: 20260826
+  as_of_date: '2026-08-26'
+paths:
+  raw: data/raw
+  interim: data/interim
+  processed: data/processed
+  external: data/external
+  reports: reports
+seasons:
+  first: 2013
+  last: 2026
+  in_progress:
+  - 2026
+  panel_first: 2015
+  panel_last: 2025
+sources:
+  asa:
+    base_url: https://app.americansocceranalysis.com/api/v1
+    league: mls
+    response_row_cap: 10000
+    request_timeout_s: 120
+    rate_limit_sleep_s: 1.5
+    max_retries: 5
+    backoff_base_s: 2.0
+    user_agent: mls-player-arbitrage/0.2 (portfolio research project)
+    endpoints:
+      players:
+        path: /players
+        season_scoped: false
+      player_xgoals:
+        path: /players/xgoals
+        season_scoped: true
+      player_goals_added:
+        path: /players/goals-added
+        season_scoped: true
+      player_xpass:
+        path: /players/xpass
+        season_scoped: true
+      player_salaries:
+        path: /players/salaries
+        season_scoped: true
+      goalkeeper_xgoals:
+        path: /goalkeepers/xgoals
+        season_scoped: true
+      goalkeeper_goals_added:
+        path: /goalkeepers/goals-added
+        season_scoped: true
+      teams:
+        path: /teams
+        season_scoped: false
+      team_xgoals:
+        path: /teams/xgoals
+        season_scoped: true
+      team_xpass:
+        path: /teams/xpass
+        season_scoped: true
+      team_goals_added:
+        path: /teams/goals-added
+        season_scoped: true
+  mlspa:
+    verification_sample:
+    - release_date: '2026-04-16'
+      filename: Spring-2026-MLSPA-Salary-Guide.csv
+      url: https://s3.amazonaws.com/mlspa/Spring-2026-MLSPA-Salary-Guide.csv
+    - release_date: '2025-10-01'
+      filename: MLS-Salary-List-10-2025-REVISED.csv
+      url: https://s3.amazonaws.com/mlspa/MLS-Salary-List-10-2025-REVISED.csv
+  transfermarkt:
+    enable_market_value_overlay: false
+    base_url: https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data
+    repository: https://github.com/dcaribou/transfermarkt-datasets
+    license: CC0-1.0
+    mls_competition_id: MLS1
+    request_timeout_s: 300
+    tables:
+    - competitions
+    - clubs
+    - players
+    - player_valuations
+    - transfers
+entity_resolution:
+  population_min_minutes: 500
+  min_significant_token_len: 4
+  fuzzy_similarity_threshold: 0.72
+  confidence:
+    exact_name_dob: 1.0
+    token_name_dob: 0.9
+    fuzzy_name_dob: 0.75
+    name_only_unique: 0.4
+  known_absent_from_transfermarkt:
+  - Matt Besler
+  - Jeff Larentowicz
+  - Darlington Nagbe
+  - Axel Sjoberg
+data_quality:
+  min_player_seasons_per_completed_season: 400
+  min_player_age: 14
+  max_player_age: 45
+  max_season_minutes: 4600
+  max_salary_usd: 30000000
+  max_market_value_eur: 200000000
+  expected_tm_coverage_min:
+    2020: 0.55
+    2021: 0.6
+    2022: 0.65
+    2023: 0.7
+    2024: 0.7
+    2025: 0.78
+  transfer_placeholder_month_days:
+  - 12-31
+  - 06-30
+  - 01-01
+survivorship:
+  exit_horizons:
+  - 1
+  - 2
+  - 3
+  compensation_tier_bounds:
+  - 100000
+  - 250000
+  - 500000
+  - 1000000

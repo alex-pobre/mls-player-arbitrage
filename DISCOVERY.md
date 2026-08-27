@@ -3,7 +3,8 @@
 **MLS Player Arbitrage · Discovery findings and proposed architecture**
 
 Date of investigation: **2026-08-26**
-Status: **Phase 1 complete — awaiting Phase 1 gate review**
+Status: **Phase 1 gate passed (approved with conditions). Amended during Phase 2
+— see §0.1.**
 
 Every empirical figure in this document is *observed*, produced by
 `scripts/discovery/probe_sources.py`. Nothing here is estimated from memory or
@@ -14,6 +15,70 @@ python scripts/discovery/probe_sources.py --workdir <scratch-dir>
 ```
 
 Full source register: **[DATA_SOURCES.md](DATA_SOURCES.md)**.
+
+---
+
+## 0.1 Corrections issued during Phase 2
+
+Two Phase 1 findings turned out to be wrong once the pipeline touched the real
+data at full volume. Both are recorded here as corrections rather than quietly
+edited into the text above, because the second one changes a feasibility
+conclusion.
+
+### Correction 1 — the ASA grain is `player × season`, not `player × season × team`
+
+**What Phase 1 said.** §3.3 modelled `player_seasons` at player × season × club
+and the probe deduplicated on `(player_id, season, team_id)`.
+
+**What is actually true.** ASA aggregates a player's *entire* season into one
+row even when he played for several clubs, and `team_id` becomes a **JSON list**
+in those rows. Observed: 29 of 828 rows in 2023, **253 player-seasons across
+2013–2026**. The dedup key in the Phase 1 probe silently worked only because
+`drop_duplicates` never saw the list column; in the pipeline it raised
+`TypeError: unhashable type: 'list'`, which is how this was found.
+
+**Why it matters beyond parsing.** For a multi-club season the performance
+totals are **pooled across clubs**. The player's output cannot be attributed to
+one team environment, so the contextual adjustment the brief requires (§14) and
+any team-strength feature must handle these rows deliberately rather than
+joining them to a single club.
+
+**How it is handled.** `_normalize_team_id` emits `team_ids` (always populated),
+`n_teams`, `multi_club_season`, and leaves `team_id` **NULL** when the season
+spans more than one club. Taking the first element would have invented an
+attribution — the list order is not documented as chronological. Covered by
+`DQ-005` and seven tests in `tests/test_build_interim.py`.
+
+### Correction 2 — market-value coverage was measured against the wrong denominator
+
+**What Phase 1 said.** Coverage of 14% (2015) rising to >100% (2024+), and
+therefore feature years `T ≥ 2020` at a ≥70% coverage bar.
+
+**What was wrong.** The probe divided *"Transfermarkt-valued players at MLS
+clubs"* by *"ASA players with ≥500 minutes"* — a ratio of two different
+populations, which is why it exceeded 100%. It never measured what matters.
+
+**What is actually true.** Measuring the meaningful quantity — the share of the
+ASA ≥500-minute population that is both matched to Transfermarkt **and** holds a
+valuation observed that year:
+
+| Season | Phase 1 (wrong denominator) | Phase 2 (measured correctly) |
+| --- | ---: | ---: |
+| 2015 | 14% | 28.1% |
+| 2018 | 41% | 49.1% |
+| 2019 | 48% | 59.6% |
+| 2020 | 71% | **64.4%** |
+| 2021 | 71% | **70.4%** |
+| 2022 | 83% | 73.7% |
+| 2023 | 92% | 80.7% |
+| 2024 | >100% | 78.8% |
+| 2025 | >100% | 87.5% |
+
+Early years are *better* than reported; the years that decide the modelling
+window are *worse*.
+
+**Consequence — the ≥70% bar now starts at 2021, not 2020.** See §5.1 for what
+that costs Track 2.
 
 ---
 
@@ -28,14 +93,18 @@ Five findings drive every design decision below.
    non-problem.
 
 2. **Market value is the weak link, not performance.** Transfermarkt coverage of
-   the actual MLS population runs 14% (2015) → 48% (2019) → 83% (2022) → >100%
-   (2024+). The project's historical depth is capped by *market value*, not by
-   performance data.
+   the actual MLS population runs 28% (2015) → 60% (2019) → 74% (2022) → 88%
+   (2025) *(figures corrected in Phase 2 — see §0.1)*. The project's historical
+   depth is capped by *market value*, not by performance data.
 
-3. **Joining the market-value layer costs ~31% of the population.** A
-   transparent name+DOB rule auto-resolves **69.2%** of MLS regulars
-   (1,281/1,851). The unmatched are concentrated in earlier seasons — a
-   survivorship signature, not random noise.
+3. **Joining the market-value layer costs ~30% of the population.** A
+   transparent name+DOB rule auto-resolves **69.8%** of MLS regulars
+   (1,292/1,851 as built in Phase 2; 69.2% at discovery). The unmatched are
+   concentrated in earlier seasons — a survivorship signature, not random noise.
+   Phase 2 confirmed this is **coverage, not matching**: of the largest
+   non-match bucket, 86.2% are unrelated people sharing a birth date and 93.7%
+   have no record under their name anywhere in Transfermarkt's 50k-player
+   universe. Realistic recovery from a better matcher is ≈0.
 
 4. **The "significant transfer" target is probably underpowered.** Across
    2015–2026 there are **47** outbound MLS moves with a reported fee ≥ €5m and
@@ -199,6 +268,13 @@ them to a season attribute would destroy the information that makes
 point-in-time joins possible. This is the single most important schema decision
 for leakage control.
 
+> **Amended in Phase 2.** `player_seasons` and `player_season_performance` are
+> grained `player × season` — *not* × club. ASA pools a multi-club season into
+> one row (253 such rows, 2013–2026), so those performance totals cannot be
+> attributed to a single team environment. The tables carry `team_ids`,
+> `n_teams` and `multi_club_season`, and `team_id` is NULL where attribution is
+> ambiguous. See §0.1 Correction 1.
+
 ### 3.4 Prediction-date convention (proposed)
 
 Prediction date = **1 February of year T+1** — after season T concludes, after
@@ -281,6 +357,43 @@ Adopt **2015–2026 for the panel** (performance + salary), and set the
 
 2013–2014 are retained in the panel for lagged-feature construction (prior-season
 trajectory) but not used as feature years.
+
+---
+
+## 5.1 What Correction 2 costs Track 2
+
+Superseding the table above. With coverage measured correctly (§0.1), the ≥70%
+bar is first met in **2021**, not 2020:
+
+| Horizon | Phase 1 feature years | Cohorts | Phase 2 feature years | Cohorts | Change |
+| --- | --- | ---: | --- | ---: | ---: |
+| T+3 | 2020–2023 | 4 | **2021–2023** | **3** | **−1 (−25%)** |
+| T+2 | 2020–2024 | 5 | **2021–2024** | **4** | **−1 (−20%)** |
+
+**Three cohorts at a three-year horizon is very thin.** Rolling-origin
+validation over three cohorts yields one or two honest test folds — enough to
+report an out-of-sample number, not enough to claim a stable one. Practical
+consequences for the modelling phases:
+
+- **Prefer the T+2 horizon as Track 2's primary**, with T+3 reported as a
+  secondary. Four folds is not comfortable, but three is worse.
+- **Report fold-level results individually**, never only a mean across folds. A
+  mean over two test folds conceals more than it conveys.
+- **Hyperparameter search must stay minimal.** With this few folds, any
+  meaningful search overfits the validation scheme itself.
+- **2020 is available at 64.4% coverage** if the bar is relaxed, restoring the
+  fourth T+3 cohort. That is a defensible trade — but 2020 is the
+  COVID-shortened season with a single December MLSPA release and 466 qualifying
+  players, so it is atypical on several axes at once. Recommend running it as a
+  documented sensitivity arm rather than folding it into the primary window.
+
+**This strengthens the dual-target rationale rather than weakening it.** Track 1
+(compensation progression) is unaffected by this correction — it keeps 8–9
+cohorts at ~100% coverage, and it is now carrying proportionally more of the
+project's statistical weight than Phase 1 anticipated. Track 2 remains the
+headline framing a sporting director recognises, but it is closer to a
+well-instrumented case study than to a robustly validated model, and the
+write-up must say so plainly.
 
 ---
 

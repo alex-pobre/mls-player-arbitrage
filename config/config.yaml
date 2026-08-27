@@ -1,0 +1,205 @@
+# MLS Player Arbitrage -- pipeline configuration
+#
+# Single source of truth for paths, seasons, source endpoints and data-quality
+# expectations. Modules read this rather than hard-coding values, so a change
+# here propagates through acquisition, entity resolution and quality checks.
+
+project:
+  name: mls-player-arbitrage
+  random_seed: 20260826
+  # Date the Phase 2 snapshot was taken. Used to reject future-dated records
+  # and to stamp provenance on raw downloads.
+  as_of_date: "2026-08-26"
+
+paths:
+  raw: data/raw
+  interim: data/interim
+  processed: data/processed
+  external: data/external
+  reports: reports
+
+seasons:
+  # ASA returns zero rows for 2011 and 2012; 2013 is the verified floor.
+  first: 2013
+  last: 2026
+  # 2026 is incomplete at as_of_date. Usable as a target year, never as a
+  # feature year. Enforced downstream, recorded here.
+  in_progress: [2026]
+  # 2013-2014 are retained for lagged-feature construction only.
+  panel_first: 2015
+  panel_last: 2025
+
+sources:
+
+  asa:
+    base_url: https://app.americansocceranalysis.com/api/v1
+    league: mls
+    # VERIFIED 2026-08-26: any single ASA response is hard-capped at exactly
+    # 10,000 rows and truncates SILENTLY. An unfiltered /players/salaries pull
+    # reports 901 rows for 2013; a season-scoped pull returns 1,697.
+    # Every collection endpoint MUST be queried season-by-season.
+    # Guarded by data-quality check DQ-001.
+    response_row_cap: 10000
+    request_timeout_s: 120
+    rate_limit_sleep_s: 1.5
+    max_retries: 5
+    backoff_base_s: 2.0
+    user_agent: "mls-player-arbitrage/0.2 (portfolio research project)"
+
+    # Endpoints keyed by the interim table they produce.
+    # season_scoped: must be paginated by season (subject to the row cap).
+    endpoints:
+      players:
+        path: /players
+        season_scoped: false
+      player_xgoals:
+        path: /players/xgoals
+        season_scoped: true
+      player_goals_added:
+        path: /players/goals-added
+        season_scoped: true
+      player_xpass:
+        path: /players/xpass
+        season_scoped: true
+      player_salaries:
+        path: /players/salaries
+        season_scoped: true
+      goalkeeper_xgoals:
+        path: /goalkeepers/xgoals
+        season_scoped: true
+      goalkeeper_goals_added:
+        path: /goalkeepers/goals-added
+        season_scoped: true
+      teams:
+        path: /teams
+        season_scoped: false
+      team_xgoals:
+        path: /teams/xgoals
+        season_scoped: true
+      team_xpass:
+        path: /teams/xpass
+        season_scoped: true
+      team_goals_added:
+        path: /teams/goals-added
+        season_scoped: true
+
+  mlspa:
+    # Independent verification sample, NOT the pipeline's salary path.
+    # ASA serves MLSPA figures already joined to a stable player_id; these raw
+    # guides exist to confirm ASA reproduces them unaltered.
+    #
+    # URLs are enumerated explicitly rather than crawled: MLSPA filenames are
+    # irregular and non-derivable, so a scraper would be brittle. Only the
+    # 2024 Fall, 2025 October and 2026 Spring releases exist as CSV; everything
+    # from 2007-2023 is PDF. See DATA_SOURCES.md section 3.
+    verification_sample:
+      - release_date: "2026-04-16"
+        filename: Spring-2026-MLSPA-Salary-Guide.csv
+        url: https://s3.amazonaws.com/mlspa/Spring-2026-MLSPA-Salary-Guide.csv
+      - release_date: "2025-10-01"
+        filename: MLS-Salary-List-10-2025-REVISED.csv
+        url: https://s3.amazonaws.com/mlspa/MLS-Salary-List-10-2025-REVISED.csv
+
+  transfermarkt:
+    # HARD ISOLATION (Phase 1 gate condition 2).
+    # The ASA-only tier is primary and must produce a complete deliverable on
+    # its own. Setting this to false must leave the pipeline fully functional.
+    #
+    # Licensing: transfermarkt.com terms of use section 11.1 prohibits scraping
+    # AND use of its content for AI/ML training. This project NEVER scrapes
+    # transfermarkt.com. It consumes only the third-party CC0 redistribution
+    # below. A CC0 declaration by a redistributor may not resolve restrictions
+    # attaching to the upstream source -- see DATA_SOURCES.md section 4.
+    # If the redistribution becomes unavailable, degrade to the ASA-only tier.
+    # Do not substitute a scraper.
+    enable_market_value_overlay: true
+
+    base_url: https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data
+    repository: https://github.com/dcaribou/transfermarkt-datasets
+    license: CC0-1.0
+    mls_competition_id: MLS1
+    request_timeout_s: 300
+    tables:
+      - competitions
+      - clubs
+      - players
+      - player_valuations
+      - transfers
+
+entity_resolution:
+  # Minimum minutes in a season for a player-season to enter the modelling
+  # population frame. Set from ASA, never from match success -- conditioning
+  # the frame on Transfermarkt presence would encode a future property.
+  population_min_minutes: 500
+
+  # Token length at or above which a shared name token counts as evidence.
+  # Below this, tokens like "de", "da", "jr" produce false positives.
+  min_significant_token_len: 4
+
+  # Fuzzy tier: exact DOB block + name similarity at or above this ratio.
+  # Catches nickname forms ("Maxi Urruti" vs "Maximiliano Urruti").
+  # Auto-accepted but always flagged for manual review.
+  fuzzy_similarity_threshold: 0.72
+
+  confidence:
+    exact_name_dob: 1.00
+    token_name_dob: 0.90
+    fuzzy_name_dob: 0.75
+    name_only_unique: 0.40   # review-only; never auto-accepted
+
+  # Records that must resolve to NO MATCH with reason "absent_from_source".
+  # These are players with substantial MLS careers and live transfermarkt.com
+  # pages that are absent from the CC0 redistribution. They are evidence that
+  # non-matching is a redistribution artefact, not a matching failure.
+  # Regression fixture -- Phase 1 gate condition D.
+  known_absent_from_transfermarkt:
+    - "Matt Besler"
+    - "Jeff Larentowicz"
+    - "Darlington Nagbe"
+    - "Axel Sjoberg"
+
+data_quality:
+  # Expected floor for player-season rows per season, used by DQ-001 to detect
+  # truncation or a partial download. Deliberately loose: it catches
+  # catastrophic loss, not small legitimate variation.
+  min_player_seasons_per_completed_season: 400
+
+  # Plausibility bounds.
+  # min_player_age lowered from 15 to 14 in Phase 2. Cavan Sullivan (born
+  # 2009-09-28) played 19 minutes in 2024 aged 14.8, becoming the youngest
+  # player in MLS history. The record is correct; the original bound was wrong.
+  min_player_age: 14
+  max_player_age: 45
+  max_season_minutes: 4600      # ~34 league matches + playoffs, with margin
+  max_salary_usd: 30000000      # above the largest observed MLS compensation
+  max_market_value_eur: 200000000
+
+  # Transfermarkt coverage floors. Falling below these means the
+  # redistribution changed shape and the survivorship analysis needs revisiting.
+  #
+  # RECALIBRATED IN PHASE 2 -- the metric definition changed, not the data.
+  # Discovery divided "TM-valued players at MLS clubs" by "ASA players with
+  # >=500 min", a ratio of two different populations that exceeded 100% from
+  # 2024. Phase 2 measures the meaningful quantity: the share of the ASA
+  # >=500-minute population that is matched to Transfermarkt AND holds a
+  # valuation observed that year. Those numbers are lower and are the ones
+  # these floors are set against, with ~8pp headroom so ordinary drift does not
+  # trip the check. Measured 2026-08-26: 2020 64%, 2021 70%, 2022 74%,
+  # 2023 81%, 2024 79%, 2025 88%.
+  expected_tm_coverage_min:
+    2020: 0.55
+    2021: 0.60
+    2022: 0.65
+    2023: 0.70
+    2024: 0.70
+    2025: 0.78
+
+  # Placeholder transfer dates: contract-end markers, not transfer events.
+  # VERIFIED 2026-08-26: 492 rows dated after as_of_date, 385 on 2026-12-31.
+  transfer_placeholder_month_days: ["12-31", "06-30", "01-01"]
+
+survivorship:
+  # Horizons over which to measure disappearance from the ASA spine.
+  exit_horizons: [1, 2, 3]
+  # Compensation tiers (USD guaranteed compensation) for exit-rate breakdown.
+  compensation_tier_bounds: [100000, 250000, 500000, 1000000]

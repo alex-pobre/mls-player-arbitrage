@@ -1,0 +1,205 @@
+# MLS Player Arbitrage
+
+**A recruitment decision-support system for Major League Soccer.**
+
+> **Status: Phase 2 of 7 complete.** Data foundation built and validated. No
+> models yet. Results sections will be populated only after the pipeline that
+> produces them has actually run — see [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
+
+---
+
+## The question
+
+Can we identify MLS players who are currently potentially undervalued and likely
+to increase substantially in value within the next 2–3 years?
+
+The output is deliberately **not** "Player X is worth $Y". It is *"which players
+should a club investigate further, and why"* — a decision-support tool that
+recommends targets for human scouting, not a replacement for it.
+
+## Why MLS
+
+MLS is one of the few leagues where **player compensation is public**. The MLS
+Players Association publishes base salary and guaranteed compensation for every
+player under contract, twice a year, with a publication date attached. That
+turns a question normally answerable only inside a club — *is this player's
+output worth what he costs?* — into one answerable from open data.
+
+It also has an unusual roster economy (Designated Players, U22 Initiative,
+Homegrown rules, allocation money) that makes valuation genuinely league-specific
+rather than a generic transfer-market exercise.
+
+---
+
+## Data
+
+Two tiers, deliberately separated.
+
+**Tier A — the spine (complete, no entity resolution needed).**
+[American Soccer Analysis](https://www.americansocceranalysis.com/) covers MLS
+**2013–2026** and serves performance *and* MLSPA compensation under one stable
+`player_id`. Observed join rate between them: **~100% every season**.
+
+- Expected goals, expected assists, shots, key passes
+- Goals Added (g+) by action type — position-neutral value, including defensive
+- Expected passing, progressive distance, share of team touches
+- A separate goalkeeper model (never compared to outfielders)
+- Team-season context
+- Base salary and guaranteed compensation, each stamped with its MLSPA release date
+
+**Tier B — the overlay (partial, optional, licence-encumbered).**
+Market values and transfers from the CC0
+[`transfermarkt-datasets`](https://github.com/dcaribou/transfermarkt-datasets)
+redistribution.
+
+This tier is **optional by construction**. Set
+`enable_market_value_overlay: false` and the pipeline still runs end to end and
+produces a complete deliverable.
+
+### Licensing — stated plainly
+
+transfermarkt.com's terms of use §11.1 prohibits automated access *and* use of
+its content "for the training or development of artificial intelligence". **This
+project never contacts transfermarkt.com.** It consumes only the third-party
+CC0 redistribution. A CC0 declaration by a redistributor may not resolve
+restrictions attaching to the upstream source, and that unresolved conflict is
+documented rather than glossed — see [DATA_SOURCES.md](DATA_SOURCES.md) §4.
+
+No data is committed to this repository. `data/` is gitignored in full.
+
+---
+
+## What the data can and cannot support
+
+Established empirically in Phase 1 and corrected in Phase 2:
+
+| | Track 1 — compensation | Track 2 — market value |
+| --- | --- | --- |
+| Coverage | ~100%, 2013–2026 | 28% (2015) → 88% (2025) |
+| Cohorts at T+3 | 8 | **3** |
+| Entity resolution needed | none | 69.8% match rate |
+| Survivorship bias | none detected | **confirmed present** |
+
+**The binding constraint is market value, not performance.** Market-value
+coverage of the MLS population only passes 70% in 2021, which leaves three
+cohorts at a three-year horizon. Compensation progression therefore carries the
+statistical weight, and market value provides the framing a sporting director
+recognises. Whether the two agree is itself a required deliverable.
+
+### Three limitations worth knowing before reading any result
+
+1. **Survivorship.** The Transfermarkt redistribution prunes players who leave
+   the covered competitions. Players who exited MLS are matched at **42.5%**
+   versus **57.1%** for those who stayed — a 14.6pp gap. Missingness is
+   therefore *informative*: "no market value observed" partly encodes the
+   outcome. Quantified in
+   [`reports/survivorship_analysis.md`](reports/survivorship_analysis.md).
+
+2. **Transfer events are scarce.** Across 2015–2026 there are 369 MLS outbound
+   moves with a reported fee, and only 47 at or above €5m. The modelled
+   threshold is €1m (n=156, base rate ~2.8%). Higher thresholds are reported as
+   distribution context, not modelled.
+
+3. **No transfer type exists.** A zero fee conflates a free transfer, a loan, an
+   out-of-contract departure and an undisclosed fee. There is no column that
+   separates them.
+
+---
+
+## Running it
+
+Requires **Python 3.12** (pinned deliberately — SHAP/LightGBM/CatBoost wheel
+availability lags the newest CPython, and on Windows a missing wheel means a
+Visual C++ source build).
+
+```bash
+python -m venv .venv
+.venv/Scripts/activate          # Windows;  source .venv/bin/activate on POSIX
+pip install -r requirements.txt
+```
+
+Pipeline, in order:
+
+```bash
+python -m src.data.acquire_asa            # ~130 season-scoped API calls, cached
+python -m src.data.acquire_transfermarkt  # 5 CC0 tables (~17 MB)
+python -m src.data.build_interim          # typed Parquet tables
+python -m src.data.identity               # player_identity_map + review queue
+python -m src.data.survivorship           # exit rates, selection-bias analysis
+python -m src.data.quality                # 23 checks; exits non-zero on failure
+python -m src.data.verify_mlspa           # ASA vs the union's own guides
+pytest                                    # 103 tests
+```
+
+ASA-only tier (no Transfermarkt):
+
+```bash
+python -m src.data.build_interim --config config/config.overlay_off.yaml
+```
+
+Raw responses are cached, so reruns are cheap. All behaviour is driven by
+[`config/config.yaml`](config/config.yaml).
+
+---
+
+## Design decisions that shape everything downstream
+
+**Salary and market value are stored event-grained, not season-grained.** Every
+compensation row carries its MLSPA release date; every valuation carries its
+observation date. Collapsing either to a season attribute would make
+point-in-time joins impossible and turn leakage control into guesswork. This is
+the single most important schema decision in the project.
+
+**The population frame comes from ASA, never from match success.** Defining the
+modelling population as "players we could match to Transfermarkt" would condition
+it on a future property — being retained in a 2026 snapshot.
+
+**Nothing is silently dropped or silently merged.** Unmatched players keep a
+reason code. Excluded rows are quarantined with a named reason and counted. Only
+an exact name + DOB agreement is accepted without a manual-review flag.
+
+**The API truncates silently, so the pipeline asserts against it.** ASA caps any
+response at exactly 10,000 rows with no error and no cursor. Every endpoint is
+queried season-by-season and every response — including cached ones — is checked.
+
+---
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [DISCOVERY.md](DISCOVERY.md) | Source investigation, architecture, risk analysis, and the Phase 2 corrections (§0.1) |
+| [DATA_SOURCES.md](DATA_SOURCES.md) | Every source: coverage, licensing, limitations; four documented rejections |
+| [PHASE2_REVIEW.md](PHASE2_REVIEW.md) | Phase 2 gate review |
+| [PROJECT_BRIEF.md](PROJECT_BRIEF.md) | Original specification |
+| `reports/data_quality.md` | Generated: 23 checks, coverage, missingness |
+| `reports/survivorship_analysis.md` | Generated: exit rates, selection bias |
+| `reports/mlspa_verification.md` | Generated: ASA vs MLSPA reconciliation |
+
+Still to come: `METHODOLOGY.md`, `LEAKAGE_AUDIT.md`, `MODEL_CARD.md`,
+`SCOUTING_FRAMEWORK.md`, `DECISION_FRAMEWORK.md`, `DATA_DICTIONARY.md`,
+`EXECUTIVE_SUMMARY.md`, `FINAL_REVIEW.md`.
+
+---
+
+## Roadmap
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 1 | Discovery — sources, risks, architecture | ✅ complete |
+| 2 | Ingestion, entity resolution, data quality | ✅ complete |
+| 3 | Panel construction, leakage audit, feature registry | next |
+| 4 | Features and targets | |
+| 5 | Modelling and temporal validation | |
+| 6 | Backtest, undervaluation signal, Opportunity Score | |
+| 7 | Dashboard, scouting layer, documentation | |
+
+Each phase ends at a gate: build → test → audit → review → stop.
+
+---
+
+## Attribution
+
+Performance and compensation data: **[American Soccer Analysis](https://www.americansocceranalysis.com/)**.
+Compensation originates with the **[MLS Players Association](https://mlsplayers.org/resources/salary-guide)**.
+Market values and transfers: **[transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets)** (CC0).
