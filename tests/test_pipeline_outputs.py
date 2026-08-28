@@ -150,11 +150,42 @@ class TestIdentityMap:
         asa_rows = idmap[idmap["source"] == "asa"]
         assert set(asa_rows["canonical_player_id"]) == set(players["player_id"])
 
-    def test_only_exact_matches_bypass_review(self) -> None:
+    def test_only_exact_or_adjudicated_matches_bypass_review(self) -> None:
+        """A row may skip review for exactly two reasons: it is an exact
+        name + DOB agreement, or a human has already reviewed it. Anything else
+        clearing the flag would mean an uncertain identity was silently merged.
+        """
         idmap = pd.read_parquet(PROCESSED / "player_identity_map.parquet")
         tm = idmap[idmap["source"] == "transfermarkt"]
-        no_review = tm[~tm["manual_review_flag"]]
-        assert set(no_review["matching_method"]) <= {"exact_name_dob"}
+        no_review = tm[~tm["manual_review_flag"] & tm["source_player_id"].notna()]
+
+        adj_path = cfg.path("external") / "identity_review_adjudications.csv"
+        adjudicated = set()
+        if adj_path.exists():
+            adjudicated = set(pd.read_csv(adj_path)["canonical_player_id"])
+
+        unexplained = no_review[
+            (no_review["matching_method"] != "exact_name_dob")
+            & ~no_review["canonical_player_id"].isin(adjudicated)
+        ]
+        assert unexplained.empty, unexplained[
+            ["canonical_player_id", "matching_method"]].to_dict("records")
+
+    def test_rejected_matches_are_demoted_not_left_in_place(self) -> None:
+        """A reviewer judging two records to be different people must change the
+        artifact, not just a report."""
+        adj_path = cfg.path("external") / "identity_review_adjudications.csv"
+        if not adj_path.exists():
+            pytest.skip("no adjudications recorded")
+        adj = pd.read_csv(adj_path)
+        rejected = set(adj.loc[adj["verdict"] == "incorrect", "canonical_player_id"])
+        if not rejected:
+            pytest.skip("no rejections recorded")
+        idmap = pd.read_parquet(PROCESSED / "player_identity_map.parquet")
+        tm = idmap[(idmap["source"] == "transfermarkt")
+                   & idmap["canonical_player_id"].isin(rejected)]
+        assert tm["source_player_id"].isna().all()
+        assert (tm["no_match_reason"] == "manual_review_rejected").all()
 
     def test_no_canonical_id_maps_to_two_source_ids(self) -> None:
         idmap = pd.read_parquet(PROCESSED / "player_identity_map.parquet")

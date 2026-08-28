@@ -49,12 +49,19 @@ from src.utils.naming import name_similarity, normalize_name, significant_tokens
 
 log = get_logger(__name__)
 
+# Human adjudications from the Phase 3 sampled review, if present. A verdict of
+# `incorrect` is not a hint -- it is a reviewer stating that two records are
+# different people, with the evidence recorded alongside. Those matches are
+# demoted rather than left in place; see reports/identity_review.md.
+ADJUDICATION_PATH = "identity_review_adjudications.csv"
+
 # Reason codes for a non-match. Kept explicit so the survivorship analysis can
 # distinguish "absent from the redistribution" from "we failed to match".
 REASON_NO_DOB_RECORD = "no_tm_record_for_dob"
 REASON_DOB_NO_NAME = "dob_present_no_name_agreement"
 REASON_AMBIGUOUS = "ambiguous_candidates"
 REASON_NO_ASA_DOB = "asa_dob_missing"
+REASON_REVIEW_REJECTED = "manual_review_rejected"
 
 
 def build_population_frame(cfg: Config, interim: Path) -> pd.DataFrame:
@@ -229,6 +236,55 @@ def build_identity_map(cfg: Config) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def apply_adjudications(cfg: Config, idmap: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Demote matches a human reviewer judged to be different people.
+
+    The automated tiers accept a match on evidence; a reviewer who has compared
+    name, date of birth, nationality, position and height and concluded the
+    records describe two different people has strictly better evidence. Those
+    rows become ``no_match`` with reason ``manual_review_rejected``, so the
+    error the review found is corrected rather than merely reported.
+
+    Verdicts of ``correct`` are recorded as confirmations: they raise the row's
+    confidence to certainty and clear its review flag, because the review it
+    was waiting for has happened.
+
+    The file is optional. Without it the map is exactly what the matcher
+    produced, which keeps a fresh clone reproducible before any review exists.
+    """
+    path = cfg.path("external") / ADJUDICATION_PATH
+    if not path.exists():
+        log.info("no adjudications at %s -- identity map left as matched", path)
+        return idmap, {"applied": False, "path": str(path)}
+
+    adj = pd.read_csv(path)
+    rejected = set(adj.loc[adj["verdict"] == "incorrect", "canonical_player_id"])
+    confirmed = set(adj.loc[adj["verdict"] == "correct", "canonical_player_id"])
+
+    is_tm = idmap["source"] == "transfermarkt"
+    demote = is_tm & idmap["canonical_player_id"].isin(rejected)
+    idmap.loc[demote, ["source_player_id", "source_name"]] = None
+    idmap.loc[demote, "matching_method"] = "no_match"
+    idmap.loc[demote, "confidence"] = 0.0
+    idmap.loc[demote, "manual_review_flag"] = False
+    idmap.loc[demote, "no_match_reason"] = REASON_REVIEW_REJECTED
+
+    confirm = is_tm & idmap["canonical_player_id"].isin(confirmed)
+    idmap.loc[confirm, "confidence"] = 1.00
+    idmap.loc[confirm, "manual_review_flag"] = False
+
+    summary = {
+        "applied": True,
+        "path": str(path),
+        "adjudications": int(len(adj)),
+        "demoted_to_no_match": int(demote.sum()),
+        "confirmed": int(confirm.sum()),
+    }
+    log.info("adjudications applied: %d demoted to no_match, %d confirmed",
+             summary["demoted_to_no_match"], summary["confirmed"])
+    return idmap, summary
+
+
 def check_known_absent(cfg: Config, idmap: pd.DataFrame) -> list[dict]:
     """Regression fixture -- Phase 1 gate condition D.
 
@@ -280,6 +336,7 @@ def main() -> None:
     cfg = load_config(a.config)
 
     idmap = build_identity_map(cfg)
+    idmap, adjudication_summary = apply_adjudications(cfg, idmap)
     out = cfg.path("processed") / "player_identity_map.parquet"
     idmap.to_parquet(out, index=False)
     log.info("wrote %s (%d rows)", out, len(idmap))
@@ -302,6 +359,7 @@ def main() -> None:
         "rows": int(len(idmap)),
         "population_size": int(idmap[(idmap["source"] == "asa") & idmap["in_population"]].shape[0]),
         "known_absent_fixture": fixture,
+        "adjudications": adjudication_summary,
     }
     (cfg.path("processed") / "_identity_summary.json").write_text(
         json.dumps(summary, indent=2), encoding="utf-8"
