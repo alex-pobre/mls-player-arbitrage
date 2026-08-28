@@ -1,0 +1,478 @@
+# METHODOLOGY.md
+
+**MLS Player Arbitrage — methodology of record**
+
+Status after **Phase 3** (panel construction, leakage audit, feature registry).
+Sections covering feature engineering, targets, modelling, validation and
+uncertainty are marked *Phase 4+* and are deliberately empty: this project does
+not describe methods it has not implemented.
+
+Every empirical figure in this document is reproducible from committed code.
+The command that regenerates each is named beside it.
+
+---
+
+## 1. The unit of analysis
+
+The modelling unit is a **prediction point**: one player, one feature season
+`T`, and one prediction date.
+
+```
+data/processed/prediction_points.parquet
+    7,495 player-seasons · 2,534 players · seasons 2015–2025 · 47 columns
+    5,515 rows in the modelling population (≥500 minutes)
+```
+
+Built by `python -m src.features.panel`. Every column is declared in
+`src/features/registry.py` and documented in
+[DATA_DICTIONARY.md](DATA_DICTIONARY.md); the leakage verdict for each is in
+[LEAKAGE_AUDIT.md](LEAKAGE_AUDIT.md). Both documents are generated from that
+registry, so they cannot disagree with the panel.
+
+---
+
+## 2. Prediction-date convention
+
+**Prediction date = 1 February of year T+1.**
+
+Phase 1 proposed this and recorded it as an untested assumption. Phase 3 tested
+it against four independent calendars rather than adopting it.
+(`python -m src.features.validate_prediction_date` →
+`reports/prediction_date_validation.md`.)
+
+### 2.1 What the calendars say
+
+**MLSPA compensation releases — holds in every season.** The final release for
+season T precedes 1 February of T+1 by between 62 and 152 days across all
+eleven panel seasons. A club could have read it.
+
+**Transfermarkt valuation batches — holds from 2016, fails in 2015.** From 2016
+onward a large late-autumn batch sits 45–85 days before the prediction date. In
+2015 there is no such batch: the last valuation before 2016-02-01 is a median
+**337 days** old, and the largest batch within 180 days covers two players.
+This is recorded as a per-season deviation rather than averaged into a
+reassuring mean. It does not bind in practice, because Track 2's window starts
+at T = 2021 for coverage reasons anyway, but a 2015 Track 2 sensitivity arm
+would be reading year-old valuations and must say so.
+
+**MLS Primary Transfer Window — holds in every sourced season, and this is what
+makes the convention a *recruitment* date rather than an arbitrary cutoff:**
+
+| Feature season | Prediction date | MLS Primary Window | Position of the prediction date |
+| --- | --- | --- | --- |
+| 2016–2021 | 2017-02-01 … 2022-02-01 | opens 7–14 Feb (10 Mar in COVID-shifted 2021) | before the window opens |
+| 2022–2025 | 2023-02-01 … 2026-02-01 | opens 26–31 Jan | 1–6 days inside the window |
+
+In every season a club could still act on the conclusion. Window dates are
+individually sourced in `config/config.yaml` with a citation per year; 2016's
+primary window could not be sourced and is marked `confidence: inferred`,
+falling back to the widest observed close.
+
+**Verdict: the convention holds, per season, with one documented exception
+(2015 valuation staleness).** It is not assumed and it is not uniform by
+assertion — it was checked and the one place it fails is named.
+
+### 2.2 What the convention forbids
+
+The 1-February date is only defensible because season-T aggregates are complete
+by then. Any later move to mid-season prediction invalidates every
+season-complete feature at once — including `goals_added_above_avg`, which is
+centred on the season's league mean and therefore unknowable until the season
+ends.
+
+---
+
+## 3. Window-boundary transfer dating
+
+Transfermarkt rounds a large share of transfers to a transfer-window boundary.
+The stamped date is then a marker for "somewhere in this window", not an event
+date — and a single timestamp cannot decide whether such an event preceded a
+prediction date.
+
+### 3.1 The two boundaries are not the same kind of date
+
+**`01-01` opens a window.** The MLS Primary Transfer Window it opens stayed open
+until late April or later in every season on record. A transfer stamped
+`01-01` of year Y could have happened on 2 January or on 20 April, so at a
+1 February prediction date **it is not knowable**.
+
+**`12-31` closes a calendar year.** MLS player contracts run to 31 December, so
+the stamp marks a departure whose effective date *is* that day. At a 1 February
+prediction date one month later, **it is knowable**.
+
+The data corroborates the split rather than merely permitting it. Of 145 MLS
+outbound moves stamped `12-31`, **zero** carry a fee — the signature of
+contract expiries and free departures. Of 114 stamped `01-01`, **32 carry a
+fee** (28%), close to the 26% rate among day-precision moves — these are real
+negotiated sales, which is exactly why they cannot be dismissed.
+
+### 3.2 The rule
+
+Each transfer becomes a plausible interval `[event_earliest, event_latest]`
+(`src/features/pit.py`), then is classified against each prediction date:
+
+| Class | Condition | Treatment |
+| --- | --- | --- |
+| `known` | `event_latest ≤ P` | Contributes to feature-side history counts |
+| `future` | `event_earliest > P` | Available to the target side |
+| `ambiguous` | interval straddles `P` | Counted, excluded from both, reported |
+
+Ambiguous events are never guessed at. Calling them known would import
+information a club may not have had; calling them future would assert an event
+had not occurred when it may have. **Cost measured: 1–19 MLS outbound moves per
+prediction date, of which 0–8 carry a fee.** Small, and now a stated number
+rather than an unexamined one.
+
+Where a year's window could not be sourced, the fallback close is the widest
+observed across 2015–2026. That is deliberately conservative: a wider window
+can only move an event from `known` to `ambiguous`, never the reverse, so the
+fallback can never manufacture knowledge.
+
+---
+
+## 4. Point-in-time joins
+
+Nothing is joined by season key. Every monetary observation is joined **as-of**
+the prediction date and arrives with two companions:
+
+- `*_observed_at` — the date of the observation actually used;
+- `*_staleness_days` — how old it was at the prediction date.
+
+Without the second column, a valuation published six weeks before the
+prediction date and one carried forward for fourteen months would be
+indistinguishable in the feature matrix. Measured medians: compensation 62–152
+days, market value 45–85 days from 2016 and 337 days in 2015.
+
+**A consequence worth stating plainly.** Point-in-time carry-forward raises
+market-value coverage above the Phase 2 "valued during calendar year T" measure
+— 2024 goes from 78.8% to 87.3% over the ≥500-minute population. That is a gain
+in *realism*, not in information: a club really would have had a valuation on
+file. The staleness column is what stops the two being confused.
+
+---
+
+## 5. Multi-club seasons
+
+ASA pools a player's entire season into one row even when he played for several
+clubs (200 such rows in the panel; 253 across 2013–2026). Those performance
+totals are pooled across clubs and ASA publishes no per-club minutes split.
+
+**Decision:** carry `multi_club_season` as a feature, keep the rows in the
+panel, and exclude them from **team-adjusted features specifically** via an
+explicit `exclude_from_team_adjusted` column that Phase 4 inherits as a
+contract.
+
+**Rejected alternatives, and why:**
+
+- *Drop the rows.* Mid-season movers are not a random subset — they are
+  disproportionately players whose situation changed, which is precisely the
+  population a recruitment tool cares about.
+- *Minutes-weight across clubs.* This invents an attribution the source grain
+  does not support. ASA does not publish how the minutes split, so any weighting
+  would be a fabricated number wearing the costume of a measured one.
+
+`team_id` is left NULL for these rows rather than set to the first element of
+the club list; the list order is not documented as chronological.
+
+---
+
+## 6. Roster-status proxies
+
+Historical DP / U22 / Homegrown designation is not available as structured data
+(DISCOVERY.md §6). Two proxies are derived, both from observable dated fields,
+both carrying a mandatory `_estimated` suffix.
+
+### 6.1 `u22_slot_eligible_estimated`
+
+Phase 1 proposed deriving U22 eligibility from *"age + contract timing"* while
+simultaneously banning `contract_expiration_date` as a present-day snapshot and
+recording that contract history does not exist. A field cannot be derived from
+an input the project has forbidden itself. Phase 3 rebuilt it:
+
+```
+season ≥ 2021                                   (the Initiative's first season)
+AND completed age at 31 December of the season ≤ 22
+AND season == the player's first observed MLS season
+```
+
+The published rule requires a first MLS contract; contract records do not exist,
+so that condition is approximated by the player's first appearance in the ASA
+performance data. That is **backward-looking** and therefore legitimate — the
+field the project banned is ASA's **forward-looking** career-season list, which
+is a different object and is dropped at the interim boundary.
+
+Age is evaluated in *completed years* at 31 December, matching the published
+League Year convention. Using fractional age instead excludes almost everyone
+born before 31 December of the qualifying year; a test caught exactly that, and
+the correction moved the flag from 348 to 505 player-seasons.
+
+**What it is not.** It is *eligibility*, not occupancy. Whether a club actually
+used a U22 slot is unobservable. 14 player-seasons are flagged both U22-eligible
+and high-earning — Almada, Brenner, Talles Magno, Facundo Torres among them.
+That is not a contradiction: it is the visible boundary between two roster
+mechanisms, since a club may sign a ≤22-year-old on a first MLS contract as a
+Young Designated Player instead of through a U22 slot.
+
+### 6.2 `is_high_earner_estimated`
+
+Guaranteed compensation above the season's **published Maximum Salary Budget
+Charge** — a league figure transcribed into `config/config.yaml` with a named
+source per season, never interpolated and never a quantile of our own salary
+distribution. A season with no sourced figure yields null rather than a guess.
+
+Validated in both directions:
+
+| Check | Result |
+| --- | --- |
+| Recall on 20 hand-checked Designated Players (public record) | **100%** |
+| Club-seasons exceeding the league's three-DP limit | **236 of 277 (85%)**, up to 11 in one club-season |
+
+The recall figure says the flag fires when it should. The over-identification
+figure says what it actually measures. Targeted Allocation Money buys a
+player's budget charge down below the maximum, and guaranteed compensation is
+not a budget charge, so **this is a compensation tier and not a DP proxy**. The
+field name says `high_earner` for that reason, and reporting the 85% is what
+keeps the `_estimated` label from being decorative.
+
+---
+
+## 7. Missingness
+
+`python -m src.features.missingness` → `reports/missingness.md`.
+
+**Missingness is informative and is never imputed as random.** Over the
+≥500-minute population, players with no market value at the prediction date are
+a systematically different group: median age 28.2 against 27.1, median minutes
+1,521 against 1,891, median guaranteed compensation $201,614 against $443,750,
+and 17.4% flagged high-earning against 35.0%.
+
+**Target-side missingness is itself an outcome.** Only 66.2% of T+2 and 52.7%
+of T+3 prediction points whose horizon has been reached have an observable
+compensation outcome. Losing that outcome means leaving MLS — which is an
+outcome, not the absence of one. Those who lose it are two years older with
+roughly 500 fewer minutes.
+
+**Carried forward:** `tm_matched` and valuation presence travel as observed
+covariates, never as filters; every Track 2 result is reported on both the full
+ASA frame and the matched subset; Track 1 runs as the control.
+
+### 7.1 The inclusion threshold, settled
+
+Phase 1 chose ≥500 minutes for discovery convenience and recorded that the real
+threshold should be set from evidence in Phase 3. Swept 0–1,800 minutes:
+
+- Dropping to 270 adds 661 rows that are both less observed *and* less likely to
+  have a future outcome — the worst combination for a panel that already has an
+  informative-missingness problem.
+- Raising to 900 buys about 2pp of market-value coverage for 17% of the panel,
+  and does it by discarding exactly the squad players a recruitment tool exists
+  to look at.
+
+**≥500 minutes stays, now as an evidenced choice.** Phase 5 should run the
+neighbouring values as a robustness arm (brief §34) rather than re-litigate the
+default.
+
+---
+
+## 8. Entity resolution and its measured error rate
+
+Phase 2 built the crosswalk; Phase 3 measured how much of it is right.
+
+`python -m src.data.identity_review` → `reports/identity_review.md`.
+
+A seeded stratified sample of 40 of the 73 non-exact auto-accepted matches was
+adjudicated by hand, with the evidence for each verdict recorded in
+`data/external/identity_review_adjudications.csv`. Three uncertain pairs were
+checked against external sources rather than guessed.
+
+| Tier | In population | Reviewed | Wrong | Error rate |
+| --- | ---: | ---: | ---: | ---: |
+| `name_only_unique` | 2 | 1 | 1 | 100% |
+| `fuzzy_name_dob` | 8 | 4 | 3 | 75% |
+| `token_name_dob` | 63 | 35 | 3 | 8.6% |
+
+Pooled: **17.5%** (7/40), 95% Wilson [8.8%, 31.9%].
+
+The pooled figure hides the finding. The tiers differ by more than an order of
+magnitude, and the failures have a shape: **every wrong token match shared only
+a given name** — David Mateos/David Luiz, Jordy Delem/Jordy Kamba Kalonga,
+Jeffrey Gal/Jeffrey Ket — while all 32 correct ones shared a surname. The fuzzy
+failures come from the similarity function: single-letter initials and prefix
+matching score "a j cochran"/"junior alonso" and "marc pelosi"/"marcao" at 1.000.
+
+Three match rates are kept apart:
+
+| Quantity | Value | Status |
+| --- | ---: | --- |
+| As the tiers produced it | 69.8% | observed |
+| After the reviewer's rejections were applied | 69.4% | observed |
+| Less errors expected to remain unreviewed (6.4) | 69.1% [68.8%, 69.3%] | estimated |
+
+Rejections are applied to the artifact, not merely reported: `identity.py`
+demotes them to `no_match` with reason `manual_review_rejected`.
+
+**Open recommendation for the gate:** on this evidence the fuzzy and name-only
+tiers should not be auto-accepted at all — they contribute 10 players (0.5pp of
+match rate) and an estimated 8 of them are wrong. Requiring T2's shared token to
+be a *surname* would also have caught all three bad token matches. Both are
+matcher-policy changes and are recommended rather than made unilaterally.
+
+---
+
+## 9. League-strength adjustment: what is and is not feasible
+
+`python -m src.features.league_strength_scope` →
+`reports/league_strength_scope.md`.
+
+Brief §15 prefers a league-strength adjustment estimated from player performance
+before and after transfers. **That estimator has no input here.** 1,036 panel
+players arrived from outside MLS and **0** have a pre-entry performance
+observation; 651 left and **0** have a post-exit one. Every performance source
+in the project is MLS-scoped: ASA serves MLS only, FBref is inaccessible,
+StatsBomb open data covers MLS 2023 alone, and Transfermarkt carries no
+performance metrics. The overlap is empty by construction, not thin by accident.
+
+**The fallback is worse than thin, and this is the part that matters.**
+Stratifying by the counterpart's league label would seem safe. It is not: the
+CC0 club table covers 31 first-tier competitions and nothing else, so 50.7% of
+inbound and 37.5% of outbound moves have **no counterpart-league label at
+all** — and *which* moves lose their label is decided by league standing, the
+exact quantity the adjustment sets out to estimate. A player arriving from
+Ligue 1 is labelled; one arriving from USL Championship, a Scandinavian second
+tier or an academy is not. Any ordering estimated from the available labels
+would partly be an artefact of the source's coverage choices.
+
+Two further defects compound it: the label is each club's *present-day*
+competition with no dated club-to-competition table to correct it, and 69% of
+clubs carry the most recent `last_season` — the same pruning signature Phase 2
+found in the player table.
+
+**Conclusion.** No league-strength coefficient will be published. Brief §15 also
+says *"Do not invent arbitrary league coefficients"*; where its two instructions
+conflict, that is the one this project follows.
+
+**What §35's "players entering MLS" analysis can still support:** comparing
+MLS-observable outcomes for arrivals against incumbents, entirely within the ASA
+spine; arrival and departure counts as descriptive context; an
+`arrived_from_outside_mls` indicator with the origin label used only where it
+resolves and its missingness carried as its own category. **Not** supported: any
+claim that one origin league produces better MLS outcomes than another, and any
+adjustment of a value or projection for "league quality".
+
+---
+
+## 10. Salary economics and the contamination problem
+
+Brief §32 asks whether salary carries information about future player value
+beyond on-field performance. DISCOVERY.md §8.2 flagged why a positive answer
+would be hard to read: **MLS salaries are public.** The MLSPA publishes every
+player's compensation twice a year and Transfermarkt's valuers can read it, so
+"salary predicts market value" may say nothing about the player.
+
+`python -m src.features.salary_contamination` →
+`reports/salary_contamination.md`. **Descriptive diagnostic, not a validated
+model result.**
+
+Track 1's target is future MLSPA compensation, which no Transfermarkt valuer
+touches. Track 2's is future market value, which they set outright. On held-out
+seasons:
+
+| Track | Partial ρ (salary, target \| performance) | Incremental R² |
+| --- | ---: | ---: |
+| Track 1 — compensation (clean) | 0.73 | 0.350 |
+| Track 2 — market value (contaminated) | 0.40 | 0.087 |
+
+**The observed pattern is the opposite of what the naive contamination story
+predicts.** If salary predicted market value mainly because valuers read the
+salary guide, its contribution should be largest on the market-value target. It
+is 4× larger on the compensation target instead.
+
+That does not clear salary; it relocates the problem. Track 1's increment is
+inflated by a confound of its own — compensation is mechanically autocorrelated
+through contracts, options and raises negotiated up from the previous figure.
+The clean arm is dirty in a different way, so the ratio between the arms cannot
+be read as a contamination share.
+
+What the pair does establish is a **ceiling**: salary adds 0.087 R² over
+performance on the market-value target *in total*. Whatever share of that is
+valuers reading the salary guide, the whole quantity is too modest for a strong
+§32 claim in either direction.
+
+**Pre-registered Phase 5 test**, fixed before any modelling result is visible:
+identical rolling-origin folds and preprocessing across both targets and both
+arms; fold-level reporting, never a mean across Track 2's too-few folds; a third
+arm on Track 1 controlling for previous compensation to isolate persistence; and
+the §32 answer reported as a range bounded by the two tracks with the
+contamination direction named.
+
+This limitation appears in [MODEL_CARD.md](MODEL_CARD.md) and
+[EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) as well as here. A limitation that
+lives only in the methodology document is a limitation nobody reads.
+
+---
+
+## 11. Dual-track target design
+
+Accepted at the Phase 1 gate; unchanged.
+
+**Track 1 — compensation progression (statistical backbone).** Near-complete
+coverage from 2015, 8–9 cohorts, an explicit publication date on every figure,
+denominated in the currency an MLS club actually spends. Weaknesses: roster
+mechanics distort compensation, it is sticky within contracts, and it measures
+*cost* rather than resale value.
+
+**Track 2 — market value and transfer outcome (headline, coverage-limited).**
+What the brief asks for and what a sporting director recognises. Three cohorts
+at T+3 and four at T+2 after the Phase 2 coverage correction, ~69% entity
+resolution, non-random missingness, and every circularity hazard in §10.
+
+**Track 3 — agreement analysis.** Do the two tracks rank the same players, and
+where they diverge, why? This is a contribution rather than a workaround, and it
+serves brief §32 and §49 directly.
+
+**The Track 2 characterisation, carried verbatim into the executive summary:**
+Track 2 remains the headline framing a sporting director recognises, but it is
+**closer to a well-instrumented case study than to a robustly validated model**,
+and the write-up says so plainly.
+
+---
+
+## 12. Phase 4+ — not yet implemented
+
+Recorded so their absence is deliberate rather than an omission.
+
+- **Feature engineering** (brief §13, §14): per-90 rates, age curves, trajectory
+  deltas, availability, team-relative and possession-adjusted metrics, a
+  separate goalkeeper feature set. Each will need a registry entry; the coverage
+  guard fails until it has one.
+- **Target construction** (§17): the panel carries observability bookkeeping
+  only. The transfer-threshold power check is pre-registered with a stated
+  willingness to report failure.
+- **Modelling and temporal validation** (§22, §24), **multicollinearity
+  diagnostics** (§19), **ablation** (§33), **uncertainty** (§27).
+- **Business evaluation, undervaluation signal, Opportunity Score** (§29–§31).
+- **Dashboard, scouting layer, comparable players** (§36–§39).
+
+---
+
+## Reproduction
+
+```
+python -m src.data.acquire_asa
+python -m src.data.acquire_transfermarkt
+python -m src.data.build_interim
+python -m src.data.identity
+python -m src.data.identity_review --emit-packet   # then adjudicate
+python -m src.data.identity_review
+python -m src.data.identity                        # re-run to apply verdicts
+python -m src.data.survivorship
+python -m src.data.quality
+python -m src.data.verify_mlspa
+python -m src.features.panel
+python -m src.features.validate_prediction_date
+python -m src.features.missingness
+python -m src.features.league_strength_scope
+python -m src.features.salary_contamination
+python -m src.features.registry
+pytest
+```

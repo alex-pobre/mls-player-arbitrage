@@ -4,7 +4,7 @@
 
 Date of investigation: **2026-08-26**
 Status: **Phase 1 gate passed (approved with conditions). Amended during Phase 2
-— see §0.1.**
+(§0.1) and Phase 3 (§0.2).**
 
 Every empirical figure in this document is *observed*, produced by
 `scripts/discovery/probe_sources.py`. Nothing here is estimated from memory or
@@ -79,6 +79,165 @@ window are *worse*.
 
 **Consequence — the ≥70% bar now starts at 2021, not 2020.** See §5.1 for what
 that costs Track 2.
+
+---
+
+## 0.2 Corrections and resolutions issued during Phase 3
+
+Recorded here rather than edited into the text below, for the same reason as
+§0.1: a discovery document that quietly matches later findings cannot be checked
+against them.
+
+### Correction 3 — §6's `u22_eligible` derivation was self-contradictory
+
+**What Phase 1 said.** §6 proposed deriving `u22_eligible` from *"age + contract
+timing"* as a clearly-labelled proxy.
+
+**What is wrong with it.** §6 itself states that contract length and expiry
+history are unavailable, and §7.1 bans `contract_expiration_date` outright as a
+present-day snapshot. The proposal therefore asked for a field derived from an
+input the same document had already ruled out twice. It would have been noticed
+only when someone tried to build it — or, worse, satisfied by quietly reaching
+for the banned field.
+
+**How it is resolved.** Rebuilt in `src/features/roster_status.py` from inputs
+that exist and are dated:
+
+```
+season ≥ 2021                                       (the Initiative's first season)
+AND completed age at 31 December of the season ≤ 22
+AND season == the player's first observed MLS season
+```
+
+The published rule's *first MLS contract* condition is approximated by the
+player's first appearance in the ASA performance data. That is
+**backward-looking**, and therefore legitimate; the field §7.2 bans is ASA's
+**forward-looking** career-season list, which is a different object and is
+dropped at the interim boundary.
+
+**What is lost, stated rather than hidden.** This is *eligibility*, not
+occupancy — whether a club actually used a U22 slot is unobservable. A player
+who signed an MLS contract but never played is missed. 14 player-seasons are
+flagged both U22-eligible and high-earning, which is the boundary between the
+U22 and Young DP mechanisms rather than an error.
+
+`is_high_earner_estimated` was held to the same standard: derived from the
+season's **published Maximum Salary Budget Charge**, transcribed with a named
+source per season and never interpolated, then validated in both directions —
+100% recall on 20 hand-checked Designated Players, and 85% of club-seasons
+exceeding the three-DP limit. The second number is the one that matters: it
+proves the flag is a compensation tier, not a DP proxy.
+
+### Resolution 1 — §3.4's prediction-date convention holds, with one exception
+
+§3.4 proposed 1 February of T+1 and §13 listed it among the unvalidated
+assumptions. Phase 3 tested it against four independent calendars
+(`reports/prediction_date_validation.md`).
+
+It holds on the MLSPA release calendar in all eleven panel seasons, and it lands
+at or immediately before the opening of the MLS Primary Transfer Window in every
+sourced season — which is what makes it a recruitment decision point rather than
+an arbitrary cutoff.
+
+**It fails in 2015 on the Transfermarkt batch calendar.** The most recent
+valuation before 2016-02-01 is a median **337 days** old, against 45–85 days in
+every subsequent season. Handled per season rather than averaged into a
+reassuring mean: it does not bind the primary Track 2 window, which starts at
+T = 2021 for coverage reasons, but a 2015 sensitivity arm would be reading
+year-old valuations and must say so.
+
+### Resolution 2 — §7.3's window-boundary dating, decided
+
+§7.3 identified future-dated placeholder rows; Phase 2 declined to quarantine
+the *pattern* and flagged 19.7% of transfers `date_precision = window_boundary`
+instead, leaving the point-in-time question open. Phase 3 decides it.
+
+**`01-01` and `12-31` are not the same kind of date.** `01-01` *opens* a window
+that stayed open into late April or later in every season on record, so a
+transfer stamped `01-01` of year Y is **not** knowable on 1 February of Y.
+`12-31` *closes* a calendar year, and MLS contracts run to that date, so it
+**is**.
+
+The data corroborates rather than merely permits the split: of 145 MLS outbound
+moves stamped `12-31`, **zero** carry a fee — the signature of contract expiries
+— while 32 of 114 stamped `01-01` do (28%, against 26% among day-precision
+moves). Those are real negotiated sales, which is exactly why they cannot be
+waved through.
+
+Events whose plausible interval straddles a prediction date are classified
+`ambiguous`, counted, and excluded from both the feature and target sides.
+**Cost measured: 1–19 MLS outbound moves per prediction date, 0–8 of them
+fee-bearing.**
+
+### Resolution 3 — §10.2's matching tiers are not equally reliable
+
+§10.2 reported a 69.2% auto-resolution rate (69.8% as built) without an error
+rate attached. A hand-adjudicated sample of 40 of the 73 non-exact matches
+(`reports/identity_review.md`) found **17.5%** wrong overall — but the pooled
+figure conceals the finding:
+
+| Tier | In population | Error rate |
+| --- | ---: | ---: |
+| `name_only_unique` (T4) | 2 | 100% (1/1) |
+| `fuzzy_name_dob` (T3) | 8 | 75% (3/4) |
+| `token_name_dob` (T2) | 63 | 8.6% (3/35) |
+
+Every wrong T2 match shared only a **given** name; all 32 correct ones shared a
+surname. The T3 failures come from `name_similarity` itself — single-letter
+initials and prefix matching score "a j cochran"/"junior alonso" and "marc
+pelosi"/"marcao" at 1.000.
+
+Rejections are applied to the artifact, not merely reported. Corrected match
+rate: **69.4% observed, 69.1% [68.8%, 69.3%] estimated.**
+
+**Open for the gate:** T3 and T4 should probably not be auto-accepted at all,
+and T2 should probably require a shared surname. Both are matcher-policy
+changes, so they are recommended rather than made unilaterally.
+
+### Resolution 4 — §6's league-strength gap is larger than recorded
+
+§6 lists no league-strength gap; brief §15 assumed one could be estimated from
+performance before and after transfers. Phase 3 measured the input that
+estimator needs: of **1,036** panel players who arrived from outside MLS and
+**651** who left, **zero** have performance observed on the other side. The
+overlap is empty by construction.
+
+The obvious fallback — stratifying by the counterpart's league label — fails for
+a subtler reason worth recording. The CC0 club table covers **31 first-tier
+competitions and nothing else**, so 50.7% of inbound moves have no origin label,
+and *which* moves lose their label is decided by league standing itself. Any
+ordering estimated from the survivors would partly be an artefact of the
+source's coverage choices.
+
+**No league-strength coefficient will be published.** Full scoping in
+`reports/league_strength_scope.md`.
+
+### Resolution 5 — §8.2's salary→market-value hazard, measured
+
+§8.2 flagged that MLS salaries are public and Transfermarkt's valuers can read
+them, contaminating brief §32. Phase 3 tested it by comparing a clean target
+(compensation, which valuers do not set) against a contaminated one (market
+value, which they do).
+
+On held-out seasons the result runs **opposite** to the naive contamination
+story: salary's partial correlation after controlling for performance is 0.73 on
+the clean track against 0.40 on the contaminated one. That relocates the problem
+to compensation's mechanical persistence rather than dissolving it — but it does
+establish a ceiling. Salary adds **0.087 R²** over performance on the
+market-value target in total, which is too modest to carry a strong §32 claim
+either way. The Phase 5 test is pre-registered in
+`reports/salary_contamination.md` before any modelling result is visible, and
+the limitation is carried into `MODEL_CARD.md` and `EXECUTIVE_SUMMARY.md`, not
+`METHODOLOGY.md` alone.
+
+### Resolution 6 — §13's ≥500-minute assumption, settled empirically
+
+§13 recorded the threshold as *"chosen for discovery measurement; the real
+threshold should be set empirically in Phase 3"*. Swept 0–1,800 minutes
+(`reports/missingness.md`). Dropping to 270 adds 661 rows that are both less
+observed and less likely to have a future outcome; raising to 900 buys ~2pp of
+market-value coverage for 17% of the panel and discards the squad players a
+recruitment tool exists to look at. **≥500 stays, now as an evidenced choice.**
 
 ---
 

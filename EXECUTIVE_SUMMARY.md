@@ -1,0 +1,262 @@
+# EXECUTIVE_SUMMARY.md
+
+**MLS Player Arbitrage — executive summary**
+
+> **Status: Phase 3 of 7.** Sections 1–4 and 11–13 are complete and every figure
+> in them is reproducible from committed code. Sections 5–10 are marked
+> *Pending* and stay empty until the modelling phases have run. Nothing here is
+> illustrative, and no result appears before the pipeline has produced it.
+
+---
+
+## 1. The business problem
+
+Can we identify MLS players who are currently potentially undervalued and are
+likely to increase substantially in value, or to generate a high-value transfer,
+within the next two to three years?
+
+The deliverable is not a price. It is an answer to **"which players should this
+club investigate further, and why?"** — a shortlist a sporting director can act
+on, with the reasoning, the uncertainty and the blind spots attached.
+
+---
+
+## 2. Data assembled
+
+| Layer | Source | Coverage | Role |
+| --- | --- | --- | --- |
+| Performance | American Soccer Analysis API | MLS 2013–2026, ~100% | Spine |
+| Compensation | MLSPA, served through ASA under the same player ID | 2013–2026, ~100% | Spine |
+| Market value | Transfermarkt CC0 redistribution | usable from ~2021 | Optional overlay |
+| Transfers | Transfermarkt CC0 redistribution | 1,578 MLS outbound moves since 2015, 369 with a fee | Optional overlay |
+
+**The single most consequential design decision** is that these are two tiers,
+not one dataset. The market-value overlay is isolated behind a configuration
+flag, and the pipeline runs end-to-end and produces a complete deliverable with
+it disabled — verified, not asserted. That is a licensing hedge, a robustness
+property, and a discipline: it forces the undervaluation work to stand on
+observable performance and compensation rather than leaning on a market value it
+is trying to beat.
+
+**Verification, not assumption.** ASA's compensation figures were checked
+against the MLSPA's own published guides across 1,687 player records:
+**100% agreement** on both base salary and guaranteed compensation.
+
+---
+
+## 3. Historical coverage
+
+Panel: **7,495 player-seasons, 2,534 players, 2015–2025**; 5,515 rows meet the
+≥500-minute inclusion threshold. Compensation coverage is 99.9%. Market-value
+coverage at the prediction date runs 28% in 2015 to 92% in 2025.
+
+The modelling window differs by track, because the data does:
+
+| Track | Target | Feature years | Cohorts at T+2 | Coverage |
+| --- | --- | --- | ---: | --- |
+| **1 — compensation** | future guaranteed compensation | 2015–2023 | 9 | ~100% |
+| **2 — market value** | future market value, fee-bearing sale | 2021–2024 | 4 | ≥70% |
+
+---
+
+## 4. Methodology
+
+Full detail in [METHODOLOGY.md](METHODOLOGY.md). Four decisions do most of the
+work.
+
+**A prediction date that was validated, not assumed.** Every observation is
+stamped **1 February of T+1** and every value in the row was knowable then.
+Phase 1 proposed that date; Phase 3 tested it against four independent
+calendars. The MLSPA release calendar holds in all eleven seasons. The
+Transfermarkt batch calendar holds from 2016 and **fails in 2015**, where the
+most recent valuation is a median 337 days old — recorded as a per-season
+deviation rather than averaged away. And the date lands at or immediately before
+the opening of the MLS Primary Transfer Window in every sourced season, which is
+what makes it a *recruitment decision point* rather than an arbitrary cutoff.
+
+**Dates that are not events are treated as intervals.** Transfermarkt rounds a
+large share of transfers to a window boundary. `01-01` *opens* a window that
+stayed open into late April or later every season, so it is **not** knowable on
+1 February; `12-31` *closes* a calendar year, and MLS contracts run to that
+date, so it **is**. The data corroborates the split: 0 of 145 MLS outbound moves
+stamped `12-31` carry a fee, against 32 of 114 stamped `01-01`. Events whose
+interval straddles the prediction date are counted, excluded from both sides,
+and reported — never guessed at.
+
+**Leakage is prevented structurally.** Salary is stored at
+`player × season × release` grain and market value at `player × valuation_date`
+grain, so "the 2023 value" is not a quantity anyone can accidentally use.
+[LEAKAGE_AUDIT.md](LEAKAGE_AUDIT.md) and
+[DATA_DICTIONARY.md](DATA_DICTIONARY.md) are *generated* from a registry that
+lives beside the code, and a panel column with no leakage declaration fails the
+build.
+
+**Estimates are labelled as estimates.** Historical roster designation does not
+exist as data. The two proxies built from what does exist carry a mandatory
+`_estimated` suffix and a measured accuracy — including the inconvenient half:
+`is_high_earner_estimated` recovers 100% of 20 hand-checked Designated Players
+but flags more than three players at 85% of club-seasons, so it is a
+compensation tier and **not** a DP proxy.
+
+---
+
+## 5. Best-performing model
+
+*Pending — Phase 5.*
+
+## 6. Temporal validation results
+
+*Pending — Phase 5.* Rolling-origin only. Fold-level results will be reported
+individually; a mean across Track 2's two or three test folds would conceal more
+than it conveys.
+
+## 7. Key findings
+
+*Pending — Phase 5–6.*
+
+## 8. Potential undervaluation findings
+
+*Pending — Phase 6.* The signal must be shown to add information beyond "pick
+cheap players" before anything is claimed for it.
+
+## 9. Salary findings
+
+*Pending — Phase 5.* The framing is fixed in advance; see §12 below.
+
+## 10. Backtest results and example recommendations
+
+*Pending — Phase 6.*
+
+---
+
+## 11. What has been found so far
+
+These are Phase 1–3 findings about the *data*, and several of them changed the
+project's scope.
+
+**Market value is the binding constraint, not performance.** Performance and
+compensation are complete from 2013 under one stable player ID. Market value is
+not. That inverted the expected shape of the project: the statistically deep
+track is compensation progression, and market value is a shallower, openly
+caveated overlay.
+
+**Roughly 30% of MLS regulars cannot be matched to Transfermarkt, and that is a
+coverage property, not a matching failure.** Of the largest non-matching bucket,
+86.2% are unrelated people who merely share a birth date, and 93.7% have no
+record under their name anywhere in Transfermarkt's 50,149-player universe.
+Matt Besler, Jeff Larentowicz and Darlington Nagbe return zero rows despite
+substantial MLS careers and live Transfermarkt pages. No matcher improvement
+recovers them.
+
+**Missingness is informative, and measured.** Players who leave MLS are 14.6
+percentage points less likely to be matched. On the panel, players with no
+valuation at the prediction date are older, play less and earn less than half as
+much. Market value is therefore never imputed as missing-at-random, and every
+Track 2 result is reported on both the full frame and the matched subset.
+
+**The entity resolution has a measured error rate.** A hand-adjudicated sample
+of the non-exact matching tiers found **17.5%** wrong — concentrated badly, at
+8.6% for shared-surname matches against 75% for fuzzy ones. Every wrong match
+shared only a *given* name. The rejections were applied to the artifact, not
+merely reported, and the corrected match rate is 69.1% [68.8%, 69.3%].
+
+**A league-strength adjustment is not feasible here, and none will be invented.**
+Of 1,036 players who entered MLS and 651 who left, **zero** have performance
+observed on the other side — the input the brief's preferred estimator requires.
+The obvious fallback fails for a subtler reason: the club table covers first
+tiers only, so *which* counterpart leagues lose their label is decided by league
+standing itself, making any ordering estimated from the survivors partly an
+artefact of the source's coverage.
+
+**The transfer target is probably underpowered, and that was established before
+anything was built on it.** Across 2015–2026 there are 156 MLS outbound moves at
+€1m or above and 47 at €5m — roughly four a season at the higher threshold. A
+calibrated classifier is not credible at €5m, and the power check is
+pre-registered with a stated willingness to report failure.
+
+---
+
+## 12. Salary and market value are not independent — and this is not a footnote
+
+MLS salaries are **public**. The MLSPA publishes every player's compensation
+twice a year, and Transfermarkt's valuers can read it. So a finding that salary
+predicts future market value is ambiguous between two very different readings:
+salary carries real information about the player, or valuers price the salary
+guide into their valuations.
+
+The discriminating test compares two targets. Compensation — which no
+Transfermarkt valuer touches — against market value, which they set outright. On
+held-out seasons, salary's partial correlation after controlling for performance
+is **0.73 on the clean track and 0.40 on the contaminated one**: the *opposite*
+of what the naive contamination story predicts.
+
+That relocates the problem rather than dissolving it, because the clean track
+has its own confound — compensation is mechanically autocorrelated through
+contracts and options. What the pair does establish is a **ceiling**: salary
+adds 0.087 R² over performance on the market-value target in total, so whatever
+share of that is valuer behaviour, the quantity is too modest to carry a strong
+claim in either direction.
+
+**Any result this project reports on the "does salary add information" question
+will carry that attribution attached.** The Phase 5 test is pre-registered
+before results are visible, and this limitation also appears in
+[MODEL_CARD.md](MODEL_CARD.md) rather than only in the methodology.
+
+---
+
+## 13. Limitations, stated plainly
+
+**Track 2 — the market-value track, which is the headline framing a sporting
+director recognises — runs on three cohorts at a three-year horizon and four at
+two years. Rolling-origin validation over three cohorts yields one or two honest
+test folds: enough to report an out-of-sample number, not enough to claim a
+stable one. Track 2 is closer to a well-instrumented case study than to a
+robustly validated model, and this document will not soften that later.**
+
+Track 1 — compensation progression, at 8–9 cohorts and near-complete coverage —
+carries the project's statistical weight, and carries proportionally more of it
+than Phase 1 anticipated.
+
+Beyond that:
+
+- Historical roster designation (DP, U22, Homegrown) does not exist as data.
+  What exists are two labelled proxies with measured accuracy and measured
+  over-identification.
+- Transfer *type* is unavailable: a fee of zero conflates free transfers, loans,
+  out-of-contract moves and undisclosed fees.
+- No injury history, no contract history, no non-penalty xG, no raw defensive
+  counting statistics.
+- The market-value layer is survivorship-filtered by construction.
+- Transfermarkt's own terms prohibit scraping and AI/ML training on its content.
+  This project never touches transfermarkt.com and uses only a CC0
+  redistribution — but a redistributor's CC0 declaration may not extinguish
+  upstream rights. The conflict is disclosed rather than glossed, and the
+  pipeline runs without the layer.
+
+---
+
+## 14. Practical scouting application
+
+*Pending — Phase 6–7.* The intended shape: an opportunity board a sporting
+director can sort, a player profile that says why the model likes a player and
+what would make it wrong, historical comparables with their subsequent
+trajectories, and an explicit list of the questions a human scout should go and
+answer.
+
+## 15. What should be investigated next
+
+*Pending completion.* Two items are already fixed:
+
+1. **The fuzzy and name-only matching tiers should probably not be
+   auto-accepted.** They contribute 10 players — 0.5pp of the match rate — and
+   an estimated 8 of them are wrong. Requiring a shared *surname* rather than
+   any shared token would additionally have caught all three bad token matches.
+2. **The 2020 season is atypical on several axes at once** — COVID-shortened, a
+   single December MLSPA release rather than the usual two, 466 qualifying
+   players. Its inclusion is a judgement call and should run as a documented
+   sensitivity arm rather than folding silently into the primary window.
+
+---
+
+*Every figure above is produced by code in this repository. Reproduction
+commands are in [METHODOLOGY.md](METHODOLOGY.md) and [README.md](README.md).*

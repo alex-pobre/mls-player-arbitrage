@@ -2,9 +2,10 @@
 
 **A recruitment decision-support system for Major League Soccer.**
 
-> **Status: Phase 2 of 7 complete.** Data foundation built and validated. No
-> models yet. Results sections will be populated only after the pipeline that
-> produces them has actually run — see [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
+> **Status: Phase 3 of 7 complete.** Data foundation built and validated; the
+> point-in-time modelling panel is assembled and audited. No models yet. Results
+> sections will be populated only after the pipeline that produces them has
+> actually run — see [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
 
 ---
 
@@ -75,9 +76,9 @@ Established empirically in Phase 1 and corrected in Phase 2:
 
 | | Track 1 — compensation | Track 2 — market value |
 | --- | --- | --- |
-| Coverage | ~100%, 2013–2026 | 28% (2015) → 88% (2025) |
+| Coverage | ~100%, 2013–2026 | 28% (2015) → 92% (2025) |
 | Cohorts at T+3 | 8 | **3** |
-| Entity resolution needed | none | 69.8% match rate |
+| Entity resolution needed | none | 69.4% matched, 69.1% [68.8, 69.3] estimated correct |
 | Survivorship bias | none detected | **confirmed present** |
 
 **The binding constraint is market value, not performance.** Market-value
@@ -104,6 +105,12 @@ recognises. Whether the two agree is itself a required deliverable.
    out-of-contract departure and an undisclosed fee. There is no column that
    separates them.
 
+4. **Track 2 is a case study, not a validated model.** Three cohorts at a
+   three-year horizon yields one or two honest test folds — enough to report an
+   out-of-sample number, not enough to claim a stable one. Stated the same way
+   in [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) and
+   [MODEL_CARD.md](MODEL_CARD.md), and it will not be softened later.
+
 ---
 
 ## Running it
@@ -125,10 +132,18 @@ python -m src.data.acquire_asa            # ~130 season-scoped API calls, cached
 python -m src.data.acquire_transfermarkt  # 5 CC0 tables (~17 MB)
 python -m src.data.build_interim          # typed Parquet tables
 python -m src.data.identity               # player_identity_map + review queue
+python -m src.data.identity_review        # scores the hand-adjudicated sample
 python -m src.data.survivorship           # exit rates, selection-bias analysis
 python -m src.data.quality                # 23 checks; exits non-zero on failure
 python -m src.data.verify_mlspa           # ASA vs the union's own guides
-pytest                                    # 103 tests
+
+python -m src.features.panel                     # prediction_points panel
+python -m src.features.validate_prediction_date  # the four-calendar validation
+python -m src.features.missingness               # brief §12
+python -m src.features.league_strength_scope     # brief §15 feasibility
+python -m src.features.salary_contamination      # brief §32 diagnostic
+python -m src.features.registry                  # regenerates the two audits
+pytest                                           # 175 tests
 ```
 
 ASA-only tier (no Transfermarkt):
@@ -162,6 +177,21 @@ an exact name + DOB agreement is accepted without a manual-review flag.
 response at exactly 10,000 rows with no error and no cursor. Every endpoint is
 queried season-by-season and every response — including cached ones — is checked.
 
+**The leakage audit is generated, not maintained.**
+[LEAKAGE_AUDIT.md](LEAKAGE_AUDIT.md) and
+[DATA_DICTIONARY.md](DATA_DICTIONARY.md) are rendered from a registry that lives
+beside the code, and a panel column with no leakage declaration fails the build.
+An audit maintained by hand drifts the moment a column is added, and a drifted
+audit is worse than none — it reassures a reader about a table that no longer
+exists.
+
+**A recorded date is not always an event date.** Transfermarkt rounds a large
+share of transfers to a transfer-window boundary. `01-01` *opens* a window that
+stayed open into late April or later every season, so it is not knowable on
+1 February; `12-31` *closes* a calendar year, and MLS contracts run to that date,
+so it is. Events whose plausible interval straddles a prediction date are
+counted, excluded from both the feature and target sides, and reported.
+
 ---
 
 ## Documentation
@@ -170,15 +200,24 @@ queried season-by-season and every response — including cached ones — is che
 | --- | --- |
 | [DISCOVERY.md](DISCOVERY.md) | Source investigation, architecture, risk analysis, and the Phase 2 corrections (§0.1) |
 | [DATA_SOURCES.md](DATA_SOURCES.md) | Every source: coverage, licensing, limitations; four documented rejections |
-| [PHASE2_REVIEW.md](PHASE2_REVIEW.md) | Phase 2 gate review |
+| [METHODOLOGY.md](METHODOLOGY.md) | Prediction-date convention, point-in-time joins, boundary dating, roster proxies, missingness, contamination |
+| [LEAKAGE_AUDIT.md](LEAKAGE_AUDIT.md) | *Generated.* Structural defences, column-level audit, monetary audit (§20) |
+| [DATA_DICTIONARY.md](DATA_DICTIONARY.md) | *Generated.* Every panel column, and every field deliberately excluded |
+| [MODEL_CARD.md](MODEL_CARD.md) | Intended use, inputs, limitations — written before the model, on purpose |
+| [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) | The findings so far, and what is still pending |
+| [PHASE2_REVIEW.md](PHASE2_REVIEW.md) · [PHASE3_REVIEW.md](PHASE3_REVIEW.md) | Gate reviews |
 | [PROJECT_BRIEF.md](PROJECT_BRIEF.md) | Original specification |
+| `reports/prediction_date_validation.md` | Generated: the four-calendar validation |
+| `reports/identity_review.md` | Generated: sampled match audit, 17.5% tail error rate |
+| `reports/missingness.md` | Generated: brief §12, and the minutes-threshold sweep |
+| `reports/league_strength_scope.md` | Generated: what §15 can and cannot support |
+| `reports/salary_contamination.md` | Generated: the §32 contamination diagnostic |
 | `reports/data_quality.md` | Generated: 23 checks, coverage, missingness |
 | `reports/survivorship_analysis.md` | Generated: exit rates, selection bias |
 | `reports/mlspa_verification.md` | Generated: ASA vs MLSPA reconciliation |
 
-Still to come: `METHODOLOGY.md`, `LEAKAGE_AUDIT.md`, `MODEL_CARD.md`,
-`SCOUTING_FRAMEWORK.md`, `DECISION_FRAMEWORK.md`, `DATA_DICTIONARY.md`,
-`EXECUTIVE_SUMMARY.md`, `FINAL_REVIEW.md`.
+Still to come: `SCOUTING_FRAMEWORK.md`, `DECISION_FRAMEWORK.md`,
+`FINAL_REVIEW.md`.
 
 ---
 
@@ -188,8 +227,8 @@ Still to come: `METHODOLOGY.md`, `LEAKAGE_AUDIT.md`, `MODEL_CARD.md`,
 | --- | --- | --- |
 | 1 | Discovery — sources, risks, architecture | ✅ complete |
 | 2 | Ingestion, entity resolution, data quality | ✅ complete |
-| 3 | Panel construction, leakage audit, feature registry | next |
-| 4 | Features and targets | |
+| 3 | Panel construction, leakage audit, feature registry | ✅ complete |
+| 4 | Features and targets | next |
 | 5 | Modelling and temporal validation | |
 | 6 | Backtest, undervaluation signal, Opportunity Score | |
 | 7 | Dashboard, scouting layer, documentation | |
