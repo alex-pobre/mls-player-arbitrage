@@ -56,6 +56,20 @@ def _rate(s: pd.Series) -> float:
     return round(float(s.isna().mean()), 4)
 
 
+def _pct(v: float | None, places: int = 1) -> str:
+    """Percentage, or an em dash. Used everywhere a figure may be absent.
+
+    With the market-value overlay disabled every Transfermarkt-derived quantity
+    is null, and the report still has to render -- the ASA-only tier is a
+    complete deliverable, not a degraded mode (Phase 1 gate condition 2).
+    """
+    return "—" if v is None else f"{100 * v:.{places}f}%"
+
+
+def _num(v: float | int | None, spec: str = ",") -> str:
+    return "—" if v is None else format(v, spec)
+
+
 def by_axis(panel: pd.DataFrame, axis: str, min_group: int = 20) -> dict:
     """Missingness rate per column, grouped along one axis.
 
@@ -207,17 +221,15 @@ def render(cfg: Config, res: dict) -> str:
           "| --- | ---: | ---: | ---: | ---: |"]
     for season in sorted(res["by_season"], key=int):
         r = res["by_season"][season]
-        L.append(f"| {season} | {r['n']:,} | "
-                 f"{100 * r['guaranteed_compensation']:.1f}% | "
-                 f"{100 * r['market_value_eur']:.1f}% | "
-                 f"{100 * r['team_id']:.1f}% |")
+        L.append(f"| {season} | {r['n']:,} | {_pct(r['guaranteed_compensation'])} | "
+                 f"{_pct(r['market_value_eur'])} | {_pct(r['team_id'])} |")
 
     L += ["", "## 3. By position", "",
           "| Position | n | Compensation | Market value | Height |",
           "| --- | ---: | ---: | ---: | ---: |"]
     for pos, r in sorted(res["by_position"].items(), key=lambda kv: -kv[1]["n"]):
-        L.append(f"| {pos} | {r['n']:,} | {100 * r['guaranteed_compensation']:.1f}% | "
-                 f"{100 * r['market_value_eur']:.1f}% | {100 * r['height_cm']:.1f}% |")
+        L.append(f"| {pos} | {r['n']:,} | {_pct(r['guaranteed_compensation'])} | "
+                 f"{_pct(r['market_value_eur'])} | {_pct(r['height_cm'])} |")
 
     clubs = res["by_club"]
     worst = sorted(clubs.items(), key=lambda kv: -kv[1]["market_value_eur"])[:8]
@@ -230,36 +242,46 @@ def render(cfg: Config, res: dict) -> str:
           "| Club | n | Market value missing |",
           "| --- | ---: | ---: |"]
     for club, r in worst:
-        L.append(f"| {club} | {r['n']:,} | {100 * r['market_value_eur']:.1f}% |")
+        L.append(f"| {club} | {r['n']:,} | {_pct(r['market_value_eur'])} |")
 
     im = res["informative"]
+    mv_present_n = im["market_value_present"]["n"]
+    L += ["", "## 5. Is the missingness informative?", ""]
+    if mv_present_n == 0:
+        L += ["No valuations are present in this build (the market-value overlay "
+              "is disabled), so there is no comparison to make. On the full build "
+              "this section shows that players without a valuation are "
+              "systematically older, play less and earn less.", ""]
+    else:
+        L += [
+            "| | Market value missing | Market value present |",
+            "| --- | ---: | ---: |",
+            f"| Player-seasons | {im['market_value_missing']['n']:,} | "
+            f"{mv_present_n:,} |",
+            f"| Median age at prediction date | "
+            f"{_num(im['market_value_missing']['median_age'], '')} | "
+            f"{_num(im['market_value_present']['median_age'], '')} |",
+            f"| Median minutes | {_num(im['market_value_missing']['median_minutes'])} | "
+            f"{_num(im['market_value_present']['median_minutes'])} |",
+            f"| Median guaranteed compensation | "
+            f"${_num(im['market_value_missing']['median_guaranteed_compensation'])} | "
+            f"${_num(im['market_value_present']['median_guaranteed_compensation'])} |",
+            f"| Share flagged high earner (estimated) | "
+            f"{_pct(im['market_value_missing']['share_high_earner_estimated'])} | "
+            f"{_pct(im['market_value_present']['share_high_earner_estimated'])} |",
+            f"| Compensation outcome observable at T+2 | "
+            f"{_pct(im['market_value_missing']['comp_target_observable_t2'])} | "
+            f"{_pct(im['market_value_present']['comp_target_observable_t2'])} |",
+            "",
+            f"**{im['reading']}**",
+            "",
+            "Carried forward: market value is never imputed as missing-at-random; "
+            "`tm_matched` and valuation presence travel as observed covariates; "
+            "every Track 2 result is reported on both the full ASA frame and the "
+            "matched subset; Track 1 runs as the control.",
+            "",
+        ]
     L += [
-        "", "## 5. Is the missingness informative?", "",
-        "| | Market value missing | Market value present |",
-        "| --- | ---: | ---: |",
-        f"| Player-seasons | {im['market_value_missing']['n']:,} | "
-        f"{im['market_value_present']['n']:,} |",
-        f"| Median age at prediction date | {im['market_value_missing']['median_age']} | "
-        f"{im['market_value_present']['median_age']} |",
-        f"| Median minutes | {im['market_value_missing']['median_minutes']:,} | "
-        f"{im['market_value_present']['median_minutes']:,} |",
-        f"| Median guaranteed compensation | "
-        f"${im['market_value_missing']['median_guaranteed_compensation']:,} | "
-        f"${im['market_value_present']['median_guaranteed_compensation']:,} |",
-        f"| Share flagged high earner (estimated) | "
-        f"{100 * im['market_value_missing']['share_high_earner_estimated']:.1f}% | "
-        f"{100 * im['market_value_present']['share_high_earner_estimated']:.1f}% |",
-        f"| Compensation outcome observable at T+2 | "
-        f"{100 * im['market_value_missing']['comp_target_observable_t2']:.1f}% | "
-        f"{100 * im['market_value_present']['comp_target_observable_t2']:.1f}% |",
-        "",
-        f"**{im['reading']}**",
-        "",
-        "Carried forward: market value is never imputed as missing-at-random; "
-        "`tm_matched` and valuation presence travel as observed covariates; every "
-        "Track 2 result is reported on both the full ASA frame and the matched "
-        "subset; Track 1 runs as the control.",
-        "",
         "## 6. Target-side missingness is itself an outcome",
         "",
         "A prediction point whose T+2 outcome cannot be observed is not a "
@@ -274,9 +296,8 @@ def render(cfg: Config, res: dict) -> str:
         mv = r.get("market_value_target_observable_rate")
         mvm = r.get("market_value_target_observable_rate_matched_only")
         L.append(f"| {k.upper()} | {r['prediction_points_with_horizon_reached']:,} | "
-                 f"{100 * r['compensation_target_observable_rate']:.1f}% | "
-                 f"{'—' if mv is None else f'{100 * mv:.1f}%'} | "
-                 f"{'—' if mvm is None else f'{100 * mvm:.1f}%'} |")
+                 f"{_pct(r['compensation_target_observable_rate'])} | "
+                 f"{_pct(mv)} | {_pct(mvm)} |")
 
     t2 = res["target_observability"].get("t2")
     if t2:
@@ -309,10 +330,9 @@ def render(cfg: Config, res: dict) -> str:
         mv = r["mv_target_observable_t2"]
         L.append(
             f"| {r['min_minutes']} | {r['player_seasons']:,} | {r['unique_players']:,} | "
-            f"{r['per_season_median']} | {100 * r['salary_coverage']:.1f}% | "
-            f"{100 * r['market_value_coverage']:.1f}% | {100 * r['tm_match_rate']:.1f}% | "
-            f"{'—' if comp is None else format(100 * comp, '.1f') + '%'} | "
-            f"{'—' if mv is None else format(100 * mv, '.1f') + '%'} |")
+            f"{r['per_season_median']} | {_pct(r['salary_coverage'])} | "
+            f"{_pct(r['market_value_coverage'])} | {_pct(r['tm_match_rate'])} | "
+            f"{_pct(comp)} | {_pct(mv)} |")
 
     L += [
         "",
@@ -372,15 +392,15 @@ def _recommend(cfg: Config, sweep: list[dict]) -> str:
         f"**Recommendation: keep {current} minutes.** At {current}, the panel "
         f"holds {row['player_seasons']:,} player-seasons "
         f"({row['per_season_median']} in a median season) with "
-        f"{100 * row['market_value_coverage']:.0f}% market-value coverage."
+        f"{_pct(row['market_value_coverage'], 0)} market-value coverage."
     ]
     if lower:
         parts.append(
             f"Dropping to {lower['min_minutes']} adds "
             f"{lower['player_seasons'] - row['player_seasons']:,} rows but takes "
-            f"market-value coverage to {100 * lower['market_value_coverage']:.0f}% "
+            f"market-value coverage to {_pct(lower['market_value_coverage'], 0)} "
             f"and the T+2 compensation outcome to "
-            f"{100 * (lower['comp_target_observable_t2'] or 0):.0f}% — the added "
+            f"{_pct(lower['comp_target_observable_t2'], 0)} — the added "
             "rows are mostly fringe players who are both less observed and less "
             "likely to have a future outcome, which is the worst combination for "
             "a panel that already has an informative-missingness problem."
@@ -388,7 +408,7 @@ def _recommend(cfg: Config, sweep: list[dict]) -> str:
     if higher:
         parts.append(
             f"Raising to {higher['min_minutes']} lifts coverage to "
-            f"{100 * higher['market_value_coverage']:.0f}% but costs "
+            f"{_pct(higher['market_value_coverage'], 0)} but costs "
             f"{row['player_seasons'] - higher['player_seasons']:,} rows "
             f"({100 * (1 - higher['player_seasons'] / row['player_seasons']):.0f}%), "
             "and it does so by discarding exactly the squad players a "

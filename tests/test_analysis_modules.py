@@ -164,3 +164,35 @@ class TestFeatureRegistry:
         for e in REGISTRY:
             if "target_observable" in e.name or "target_lag" in e.name:
                 assert not e.safe_for_model, e.name
+
+
+class TestAsaOnlyTierRendering:
+    """The ASA-only tier is a complete deliverable, not a degraded mode.
+
+    With the market-value overlay disabled every Transfermarkt-derived figure is
+    null. The reports still have to render. This was a real failure found by
+    running the whole pipeline against the overlay-off config in Phase 3.
+    """
+
+    def test_percentage_formatter_accepts_none(self) -> None:
+        assert missingness._pct(None) == "\u2014"
+        assert missingness._pct(0.253) == "25.3%"
+        assert missingness._pct(0.253, 0) == "25%"
+
+    def test_number_formatter_accepts_none(self) -> None:
+        assert missingness._num(None) == "\u2014"
+        assert missingness._num(1234) == "1,234"
+
+    def test_informative_missingness_survives_an_empty_present_group(self) -> None:
+        panel = pd.DataFrame({
+            "in_population": [True, True],
+            "market_value_eur": [None, None],
+            "age_at_prediction_date": [25.0, 30.0],
+            "minutes_played": [1000, 2000],
+            "guaranteed_compensation": [100_000.0, 200_000.0],
+            "is_high_earner_estimated": pd.array([False, False], dtype="boolean"),
+            "comp_target_observable_t2": [True, False],
+        })
+        out = missingness.informative_missingness(panel)
+        assert out["market_value_present"]["n"] == 0
+        assert out["market_value_present"]["median_age"] is None

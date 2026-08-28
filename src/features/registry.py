@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass, field
 
 import pandas as pd
 
-from src.utils.config import Config, load_config
+from src.utils.config import Config, load_config, project_root
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -536,7 +536,11 @@ def render_leakage_audit(cfg: Config, coverage: dict) -> str:
 
 def run(cfg: Config) -> dict:
     coverage = audit_coverage(cfg)
-    root = cfg.path("processed").parent.parent
+    # Repository root, resolved from the package rather than from a data path.
+    # Deriving it as processed/../.. broke as soon as a config redirected the
+    # data layers: the ASA-only tier ran with paths under asa_only_run/ and
+    # overwrote the primary build's audit documents at the repo root.
+    root = project_root()
 
     (root / DATA_DICTIONARY).write_text(
         render_data_dictionary(cfg, coverage), encoding="utf-8")

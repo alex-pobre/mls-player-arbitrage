@@ -2,7 +2,7 @@
 
 **Generated** by `python -m src.features.registry` from the declarations in `src/features/registry.py`. Do not edit by hand — edit the registry, which is also what the leakage audit is rendered from, so the two cannot disagree.
 
-Generated: 2026-08-28T02:58:47+00:00
+Generated: 2026-08-28T03:07:32+00:00
 Panel: `data/processed/prediction_points.parquet`, 47 columns, all declared.
 
 The unit is one **prediction point**: a player, a feature season T, and a prediction date of 1 February of T+1. Every value in the row was knowable on that date unless the Usage column says otherwise.

@@ -2,7 +2,7 @@
 
 **Generated** by `python -m src.features.registry`. The declarations live in `src/features/registry.py` beside the code, and a panel column with no declaration fails the build. A leakage audit maintained separately from the panel drifts the moment a column is added, and a drifted audit is worse than none: it reassures a reader about a table that no longer exists.
 
-Generated: 2026-08-28T02:58:47+00:00
+Generated: 2026-08-28T03:07:32+00:00
 Snapshot (`as_of_date`): 2026-08-26
 
 ## The question this answers
