@@ -171,3 +171,100 @@ class TestIdentityMap:
             pytest.skip("overlay disabled")
         for f in summary["known_absent_fixture"]:
             assert f["passed"], f"{f['name']}: expected no_match, observed {f['observed']}"
+
+
+requires_panel = pytest.mark.skipif(
+    not (PROCESSED / "prediction_points.parquet").exists(),
+    reason="panel not built -- run python -m src.features.panel",
+)
+
+
+@requires_panel
+class TestPredictionPointsLeakage:
+    """The brief's critical test (section 42), asserted on the real panel.
+
+    "Verify that a feature from season T+1 cannot enter the training features
+    for a prediction made at T." Every monetary observation in the panel is
+    joined as-of, so the property reduces to: no carried observation is dated
+    after its own row's prediction date.
+    """
+
+    @staticmethod
+    def _panel() -> pd.DataFrame:
+        return pd.read_parquet(PROCESSED / "prediction_points.parquet")
+
+    def test_prediction_date_is_first_february_after_the_season(self) -> None:
+        p = self._panel()
+        assert (p["prediction_date"].dt.year == p["season"] + 1).all()
+        assert (p["prediction_date"].dt.month == 2).all()
+        assert (p["prediction_date"].dt.day == 1).all()
+
+    def test_no_salary_observation_postdates_its_prediction_date(self) -> None:
+        p = self._panel()
+        late = p[p["salary_observed_at"] > p["prediction_date"]]
+        assert late.empty, f"{len(late)} rows carry a future salary release"
+
+    def test_no_valuation_postdates_its_prediction_date(self) -> None:
+        p = self._panel()
+        late = p[p["mv_observed_at"] > p["prediction_date"]]
+        assert late.empty, f"{len(late)} rows carry a future valuation"
+
+    def test_compensation_never_describes_a_later_season(self) -> None:
+        """A season-T+1 salary reaching a season-T row is the exact failure the
+        event-grained salary table exists to prevent."""
+        p = self._panel()
+        assert not (p["salary_season"] > p["season"]).any()
+
+    def test_staleness_is_never_negative(self) -> None:
+        """A negative staleness would mean an observation from the future was
+        used, which the two tests above should already have caught -- this
+        catches it arithmetically as well, in case a join changes shape."""
+        p = self._panel()
+        for col in ("salary_staleness_days", "mv_staleness_days"):
+            assert not (p[col] < 0).any(), col
+
+    def test_grain_is_player_season(self) -> None:
+        p = self._panel()
+        assert not p.duplicated(subset=["player_id", "season"]).any()
+
+    def test_population_frame_is_not_conditioned_on_transfermarkt(self) -> None:
+        """Gate condition: the frame comes from ASA. Unmatched players must be
+        present in the panel, carrying tm_matched as an observed covariate."""
+        p = self._panel()
+        assert (~p["tm_matched"]).sum() > 0, (
+            "an all-matched panel means the frame was filtered on match success"
+        )
+
+    def test_multi_club_seasons_kept_and_excluded_from_team_adjustment(self) -> None:
+        """Phase 3 decision: carry the indicator, exclude those rows from
+        team-adjusted features, do not drop them and do not minutes-weight
+        across clubs."""
+        p = self._panel()
+        multi = p[p["multi_club_season"].astype(bool)]
+        assert len(multi) > 0, "multi-club seasons must remain in the panel"
+        assert multi["team_id"].isna().all(), (
+            "a pooled multi-club season must not carry a single-club attribution"
+        )
+        assert multi["exclude_from_team_adjusted"].all()
+
+    def test_roster_proxies_carry_the_estimated_suffix(self) -> None:
+        """Brief section 45: estimated quantities must never read as observed."""
+        p = self._panel()
+        for col in ("is_high_earner_estimated", "u22_slot_eligible_estimated"):
+            assert col in p.columns
+        assert not {"is_designated_player", "dp_status", "u22_status"} & set(p.columns)
+
+    def test_u22_flag_is_null_before_the_initiative_existed(self) -> None:
+        p = self._panel()
+        first = int(cfg.require("roster_rules", "u22_initiative", "first_season"))
+        before = p[p["season"] < first]
+        assert before["u22_slot_eligible_estimated"].isna().all()
+
+    def test_high_earner_flag_recovers_hand_checked_designated_players(self) -> None:
+        import json
+        s = json.loads((PROCESSED / "_panel_summary.json").read_text(encoding="utf-8"))
+        hs = s["roster_status"]["high_earner"]
+        assert hs["known_dp_found_in_panel"] >= 15
+        assert hs["known_dp_recall"] == 1.0, [
+            c for c in hs["known_dp_checks"] if not c["passed"]
+        ]

@@ -122,8 +122,15 @@ def asof_join(
     """
     by_cols = [by] if isinstance(by, str) else list(by)
     keep = by_cols + [right_on] + [c for c in value_columns if c != right_on]
-    r = right[keep].dropna(subset=[right_on]).sort_values(right_on)
-    l = left.sort_values(left_on)
+    r = right[keep].dropna(subset=[right_on]).copy()
+    l = left.copy()
+    # Parquet round-trips can hand back second- and microsecond-resolution
+    # datetimes from different tables. merge_asof refuses to align mismatched
+    # resolutions, so both keys are normalised rather than left to chance.
+    l[left_on] = pd.to_datetime(l[left_on]).astype("datetime64[ns]")
+    r[right_on] = pd.to_datetime(r[right_on]).astype("datetime64[ns]")
+    r = r.sort_values(right_on)
+    l = l.sort_values(left_on)
 
     merged = pd.merge_asof(
         l, r,
