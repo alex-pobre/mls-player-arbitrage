@@ -197,7 +197,6 @@ def join_market_value(cfg: Config, panel: pd.DataFrame,
         by="tm_player_id", suffix="mv",
         value_columns=["market_value_in_eur"],
     ).rename(columns={"market_value_in_eur": "market_value_eur"})
-    joined = joined.drop(columns=[c for c in ("date",) if c in joined.columns])
 
     for c in ("market_value_eur", "mv_observed_at", "mv_staleness_days"):
         unmatched[c] = empty_cols[c] if c in empty_cols else pd.NA

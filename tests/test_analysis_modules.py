@@ -122,3 +122,45 @@ class TestLeagueStrengthScope:
         # Every performance table is ASA, and ASA is MLS-only. A table from any
         # other performance source would break the section 15 conclusion.
         assert all(p.startswith("asa_") for p in performance)
+
+
+class TestFeatureRegistry:
+    """The registry is the leakage audit. If it drifts, the audit lies."""
+
+    def test_every_panel_column_is_declared(self) -> None:
+        from src.features.registry import audit_coverage
+        if not (cfg.path("processed") / "prediction_points.parquet").exists():
+            pytest.skip("panel not built")
+        coverage = audit_coverage(cfg)
+        assert not coverage["undeclared_columns"], (
+            "columns present in the panel with no leakage declaration: "
+            f"{coverage['undeclared_columns']}")
+        assert not coverage["declared_but_absent"], (
+            "registry entries for columns that no longer exist: "
+            f"{coverage['declared_but_absent']}")
+
+    def test_no_column_is_both_future_bearing_and_model_safe(self) -> None:
+        from src.features.registry import REGISTRY
+        offenders = [e.name for e in REGISTRY
+                     if e.future_information_possible and e.safe_for_model]
+        assert not offenders, offenders
+
+    def test_no_column_is_model_safe_without_being_available(self) -> None:
+        from src.features.registry import REGISTRY
+        offenders = [e.name for e in REGISTRY
+                     if e.safe_for_model and not e.available_at_prediction_date]
+        assert not offenders, offenders
+
+    def test_every_monetary_entry_names_its_observation_date(self) -> None:
+        """Brief section 20 requires an observation date for every monetary
+        variable. A monetary feature with no date is an undated number, which is
+        how a future value gets in."""
+        from src.features.registry import REGISTRY
+        offenders = [e.name for e in REGISTRY if e.monetary and not e.observation_date_column]
+        assert not offenders, offenders
+
+    def test_target_observability_columns_are_never_features(self) -> None:
+        from src.features.registry import REGISTRY
+        for e in REGISTRY:
+            if "target_observable" in e.name or "target_lag" in e.name:
+                assert not e.safe_for_model, e.name

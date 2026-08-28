@@ -141,11 +141,15 @@ def asof_join(
         suffixes=("", f"_{suffix}"),
     )
     observed_col = f"{suffix}_observed_at"
-    merged[observed_col] = merged[right_on] if right_on not in l.columns else merged[f"{right_on}_{suffix}"]
+    raw_key = right_on if right_on not in l.columns else f"{right_on}_{suffix}"
+    merged[observed_col] = merged[raw_key]
     merged[f"{suffix}_staleness_days"] = (
         merged[left_on] - merged[observed_col]
     ).dt.days
-    return merged
+    # The raw key is dropped once its value is safely in the provenance column.
+    # Leaving both would put the same date under two names, and a duplicated
+    # column is a column somebody eventually uses without knowing what it is.
+    return merged.drop(columns=[raw_key])
 
 
 # --------------------------------------------------------------------------
