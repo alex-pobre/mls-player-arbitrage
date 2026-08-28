@@ -13,21 +13,36 @@ Design commitments
 3. **Uncertain identities are never silently merged.** Anything below an exact
    name+DOB agreement carries ``manual_review_flag = True``.
 
-4. **The population frame comes from ASA, never from match success.** Defining
+4. **A tier is only merged if its measured error rate supports it.** The Phase 3
+   sampled review put the fuzzy tier at 75% wrong and the name-only tier at
+   100% wrong. Those tiers now *propose* a candidate and stop; only a human
+   verdict promotes a proposal to a match. See `reports/identity_review.md`.
+
+5. **The population frame comes from ASA, never from match success.** Defining
    the population as "players we could match" would condition it on a future
    property -- being retained in a 2026 Transfermarkt snapshot.
 
-Matching tiers (ASA -> Transfermarkt), all blocked on exact date of birth:
+Matching tiers (ASA -> Transfermarkt), all but T4 blocked on exact date of birth:
 
-===== ================================================ ========== ======
-Tier   Rule                                             Confidence Review
-===== ================================================ ========== ======
-T1     exact normalised name + exact DOB                1.00       no
-T2     exact DOB + one shared significant name token    0.90       yes
-T3     exact DOB + name similarity >= threshold         0.75       yes
-T4     unique exact name, DOB absent/disagreeing        0.40       yes
-none   no acceptable candidate -- reason recorded       0.00       yes
-===== ================================================ ========== ======
+===== ================================================ ========== ======== ======
+Tier   Rule                                             Confidence Merged   Review
+===== ================================================ ========== ======== ======
+T1     exact normalised name + exact DOB                1.00       yes      no
+T1b    same significant tokens, different order + DOB   0.95       yes      yes
+T2     exact DOB + a shared SURNAME token               0.90       yes      yes
+T2b    exact DOB + shared given name only               0.50       proposal yes
+T3     exact DOB + name similarity >= threshold         0.75       proposal yes
+T4     unique exact name, DOB absent/disagreeing        0.40       proposal yes
+none   no acceptable candidate -- reason recorded       0.00       no       yes
+===== ================================================ ========== ======== ======
+
+A *proposal* is a candidate recorded in the ``proposed_*`` columns with
+``source_player_id`` left null. Nothing downstream joins on it, and the review
+queue carries it with its evidence so a reviewer can promote or reject it.
+
+Which tiers are merged is configuration (``entity_resolution.auto_accept_methods``),
+not a constant, so the policy is stated in one readable place and a reviewer can
+see it change.
 
 Usage:
     python -m src.data.identity
@@ -45,7 +60,13 @@ import pandas as pd
 
 from src.utils.config import Config, load_config
 from src.utils.logging import get_logger
-from src.utils.naming import name_similarity, normalize_name, significant_tokens
+from src.utils.naming import (
+    is_name_order_variant,
+    name_similarity,
+    normalize_name,
+    significant_tokens,
+    surname_tokens,
+)
 
 log = get_logger(__name__)
 
@@ -62,6 +83,16 @@ REASON_DOB_NO_NAME = "dob_present_no_name_agreement"
 REASON_AMBIGUOUS = "ambiguous_candidates"
 REASON_NO_ASA_DOB = "asa_dob_missing"
 REASON_REVIEW_REJECTED = "manual_review_rejected"
+# A candidate was found, in a tier whose measured error rate does not justify
+# merging it. Distinct from every reason above: there IS a candidate, and it is
+# carried in the `proposed_*` columns for a reviewer. Not a coverage finding.
+REASON_NOT_AUTO_ACCEPTED = "tier_not_auto_accepted"
+
+# How a merged row came to be merged. Kept separate from `matching_method`, which
+# always names the tier that produced the candidate, so that promoting a proposal
+# after review does not erase the evidence that produced it.
+ACCEPTED_AUTO = "auto_tier"
+ACCEPTED_MANUAL = "manual_review"
 
 
 def build_population_frame(cfg: Config, interim: Path) -> pd.DataFrame:
@@ -136,12 +167,40 @@ def _match_one(
     if len(exact) > 1:
         return None, "", 0.0, REASON_AMBIGUOUS
 
-    # T2 -- a shared significant token within the DOB block.
+    # T1b -- the same name under a different ordering convention. ASA writes
+    # East Asian names surname-first, the redistribution surname-last; the
+    # surname rule below is positional and would reject them, so the ordering
+    # case is settled before it is reached.
+    reordered = [c for c in cands if is_name_order_variant(norm, c["norm_name"], min_token_len)]
+    if len(reordered) == 1:
+        return reordered[0], "name_order_dob", 0.95, ""
+    if len(reordered) > 1:
+        return None, "", 0.0, REASON_AMBIGUOUS
+
+    # T2 -- a shared SURNAME token within the DOB block.
+    #
+    # Tightened after the Phase 3 review: every one of the three false token
+    # matches shared only a given name, and every one of the 32 correct ones
+    # shared a surname. A shared date of birth plus a shared given name is a
+    # coincidence two Davids can produce; a shared date of birth plus a shared
+    # surname is not.
+    surnames = surname_tokens(norm, min_token_len)
+    if surnames:
+        shared = [c for c in cands if surnames & c["surnames"]]
+        if len(shared) == 1:
+            return shared[0], "token_name_dob", 0.90, ""
+        if len(shared) > 1:
+            return None, "", 0.0, REASON_AMBIGUOUS
+
+    # T2b -- shares a significant token, but not a surname on both sides. This
+    # is the evidence shape the review found to be unreliable. Recorded as its
+    # own tier so the policy is visible in the review queue rather than
+    # disguised as a fuzzy near-miss.
     tokens = significant_tokens(norm, min_token_len)
     if tokens:
         shared = [c for c in cands if tokens & c["tokens"]]
         if len(shared) == 1:
-            return shared[0], "token_name_dob", 0.90, ""
+            return shared[0], "given_name_only_dob", 0.50, ""
         if len(shared) > 1:
             return None, "", 0.0, REASON_AMBIGUOUS
 
@@ -166,6 +225,7 @@ def build_identity_map(cfg: Config) -> pd.DataFrame:
     er = cfg.require("entity_resolution")
     min_token_len = int(er["min_significant_token_len"])
     fuzzy_threshold = float(er["fuzzy_similarity_threshold"])
+    auto_accept = set(er["auto_accept_methods"])
 
     asa = pd.read_parquet(interim / "asa_players.parquet")
     population = build_population_frame(cfg, interim)
@@ -182,6 +242,11 @@ def build_identity_map(cfg: Config) -> pd.DataFrame:
             "source_name": r.player_name,
             "matching_method": "id_native",
             "confidence": 1.00,
+            "accepted_via": ACCEPTED_AUTO,
+            "proposed_source_player_id": None,
+            "proposed_source_name": None,
+            "proposed_method": "",
+            "proposed_confidence": 0.0,
             "manual_review_flag": False,
             "no_match_reason": "",
             "in_population": r.player_id in pop_ids,
@@ -202,6 +267,7 @@ def build_identity_map(cfg: Config) -> pd.DataFrame:
             "name": r.name,
             "norm_name": norm,
             "tokens": significant_tokens(norm, min_token_len),
+            "surnames": surname_tokens(norm, min_token_len),
         }
         if pd.notna(r.date_of_birth):
             by_dob[r.date_of_birth.strftime("%Y-%m-%d")].append(rec)
@@ -214,40 +280,69 @@ def build_identity_map(cfg: Config) -> pd.DataFrame:
             min_token_len, fuzzy_threshold,
         )
         in_pop = r.player_id in pop_ids
+        # A candidate in a tier outside the accept policy is a proposal: it is
+        # recorded with its evidence but never merged, so no downstream join
+        # can pick it up before a human has ruled on it.
+        merged = cand is not None and method in auto_accept
+        proposed = cand is not None and not merged
         rows.append({
             "canonical_player_id": r.player_id,
             "source": "transfermarkt",
-            "source_player_id": cand["player_id"] if cand else None,
-            "source_name": cand["name"] if cand else None,
-            "matching_method": method or "no_match",
-            "confidence": conf,
+            "source_player_id": cand["player_id"] if merged else None,
+            "source_name": cand["name"] if merged else None,
+            "matching_method": method if merged else "no_match",
+            "confidence": conf if merged else 0.0,
+            "accepted_via": ACCEPTED_AUTO if merged else "",
+            "proposed_source_player_id": cand["player_id"] if proposed else None,
+            "proposed_source_name": cand["name"] if proposed else None,
+            "proposed_method": method if proposed else "",
+            "proposed_confidence": conf if proposed else 0.0,
             # Only an exact name+DOB agreement is accepted without review.
             "manual_review_flag": method != "exact_name_dob",
-            "no_match_reason": reason,
+            "no_match_reason": (
+                "" if merged
+                else REASON_NOT_AUTO_ACCEPTED if proposed
+                else reason
+            ),
             "in_population": in_pop,
         })
         if in_pop:
-            counts[method or f"no_match:{reason}"] += 1
+            if merged:
+                counts[f"merged:{method}"] += 1
+            elif proposed:
+                counts[f"proposed:{method}"] += 1
+            else:
+                counts[f"no_match:{reason}"] += 1
 
-    log.info("population match outcomes (n=%d):", sum(counts.values()))
+    total = sum(counts.values())
+    log.info("population match outcomes (n=%d):", total)
     for k, v in counts.most_common():
-        log.info("    %-34s %5d  %5.1f%%", k, v, 100 * v / sum(counts.values()))
+        log.info("    %-40s %5d  %5.1f%%", k, v, 100 * v / total)
+    merged_n = sum(v for k, v in counts.items() if k.startswith("merged:"))
+    log.info("    %-40s %5d  %5.1f%%", "TOTAL MERGED", merged_n, 100 * merged_n / total)
 
     return pd.DataFrame(rows)
 
 
 def apply_adjudications(cfg: Config, idmap: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Demote matches a human reviewer judged to be different people.
+    """Let a human reviewer's verdict override the automated tiers, both ways.
 
-    The automated tiers accept a match on evidence; a reviewer who has compared
-    name, date of birth, nationality, position and height and concluded the
-    records describe two different people has strictly better evidence. Those
-    rows become ``no_match`` with reason ``manual_review_rejected``, so the
-    error the review found is corrected rather than merely reported.
+    The tiers accept or withhold a match on generic evidence. A reviewer who has
+    compared name, date of birth, nationality, position and height has strictly
+    better evidence than any of them, so the verdict wins in both directions:
 
-    Verdicts of ``correct`` are recorded as confirmations: they raise the row's
-    confidence to certainty and clear its review flag, because the review it
-    was waiting for has happened.
+    * ``incorrect`` -- the records describe two different people. The row becomes
+      ``no_match`` with reason ``manual_review_rejected``, and any proposal on it
+      is cleared, so the error the review found is corrected rather than merely
+      reported.
+    * ``correct`` -- the review the row was waiting for has happened. An accepted
+      match rises to certainty; a *proposal* is promoted into a real match,
+      stamped ``accepted_via = manual_review``. This is the only route by which a
+      tier outside the accept policy ever enters the map, and it is not automatic
+      by construction.
+
+    ``matching_method`` keeps naming the tier that produced the candidate even
+    after promotion; ``accepted_via`` records who accepted it.
 
     The file is optional. Without it the map is exactly what the matcher
     produced, which keeps a fresh clone reproducible before any review exists.
@@ -260,28 +355,49 @@ def apply_adjudications(cfg: Config, idmap: pd.DataFrame) -> tuple[pd.DataFrame,
     adj = pd.read_csv(path)
     rejected = set(adj.loc[adj["verdict"] == "incorrect", "canonical_player_id"])
     confirmed = set(adj.loc[adj["verdict"] == "correct", "canonical_player_id"])
+    contradictory = rejected & confirmed
+    if contradictory:
+        raise SystemExit(
+            f"{path} records both verdicts for {sorted(contradictory)} -- a "
+            f"player cannot be the same person and a different one")
 
     is_tm = idmap["source"] == "transfermarkt"
-    demote = is_tm & idmap["canonical_player_id"].isin(rejected)
-    idmap.loc[demote, ["source_player_id", "source_name"]] = None
-    idmap.loc[demote, "matching_method"] = "no_match"
-    idmap.loc[demote, "confidence"] = 0.0
+    has_match = idmap["source_player_id"].notna()
+    has_proposal = idmap["proposed_source_player_id"].notna()
+
+    demote = is_tm & idmap["canonical_player_id"].isin(rejected) & (has_match | has_proposal)
+    idmap.loc[demote, ["source_player_id", "source_name",
+                       "proposed_source_player_id", "proposed_source_name"]] = None
+    idmap.loc[demote, ["matching_method", "proposed_method"]] = ["no_match", ""]
+    idmap.loc[demote, ["confidence", "proposed_confidence"]] = 0.0
+    idmap.loc[demote, "accepted_via"] = ""
     idmap.loc[demote, "manual_review_flag"] = False
     idmap.loc[demote, "no_match_reason"] = REASON_REVIEW_REJECTED
 
-    confirm = is_tm & idmap["canonical_player_id"].isin(confirmed)
+    is_confirmed = is_tm & idmap["canonical_player_id"].isin(confirmed)
+    promote = is_confirmed & ~has_match & has_proposal
+    idmap.loc[promote, "source_player_id"] = idmap.loc[promote, "proposed_source_player_id"]
+    idmap.loc[promote, "source_name"] = idmap.loc[promote, "proposed_source_name"]
+    idmap.loc[promote, "matching_method"] = idmap.loc[promote, "proposed_method"]
+    idmap.loc[promote, "no_match_reason"] = ""
+
+    confirm = is_confirmed & (has_match | promote)
     idmap.loc[confirm, "confidence"] = 1.00
     idmap.loc[confirm, "manual_review_flag"] = False
+    idmap.loc[promote, "accepted_via"] = ACCEPTED_MANUAL
 
     summary = {
         "applied": True,
         "path": str(path),
         "adjudications": int(len(adj)),
         "demoted_to_no_match": int(demote.sum()),
+        "promoted_from_proposal": int(promote.sum()),
         "confirmed": int(confirm.sum()),
     }
-    log.info("adjudications applied: %d demoted to no_match, %d confirmed",
-             summary["demoted_to_no_match"], summary["confirmed"])
+    log.info("adjudications applied: %d demoted to no_match, %d promoted from "
+             "proposal, %d confirmed",
+             summary["demoted_to_no_match"], summary["promoted_from_proposal"],
+             summary["confirmed"])
     return idmap, summary
 
 
@@ -353,14 +469,31 @@ def main() -> None:
     log.info("wrote %s (%d rows needing review)", review_path, len(review))
 
     fixture = check_known_absent(cfg, idmap)
+    pop = int(idmap[(idmap["source"] == "asa") & idmap["in_population"]].shape[0])
+    tm_pop = idmap[(idmap["source"] == "transfermarkt") & idmap["in_population"]]
+    matched = int(tm_pop["source_player_id"].notna().sum())
     summary = {
         "built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "overlay_enabled": cfg.overlay_enabled,
         "rows": int(len(idmap)),
-        "population_size": int(idmap[(idmap["source"] == "asa") & idmap["in_population"]].shape[0]),
+        "population_size": pop,
+        "population_matched": matched,
+        "population_match_rate": round(matched / pop, 4) if pop else 0.0,
+        "matched_by_method": {
+            str(k): int(v) for k, v in
+            tm_pop.loc[tm_pop["source_player_id"].notna(), "matching_method"]
+            .value_counts().items()
+        },
+        "proposals_awaiting_review": {
+            str(k): int(v) for k, v in
+            tm_pop.loc[tm_pop["proposed_source_player_id"].notna(), "proposed_method"]
+            .value_counts().items()
+        },
+        "auto_accept_methods": list(cfg.require("entity_resolution", "auto_accept_methods")),
         "known_absent_fixture": fixture,
         "adjudications": adjudication_summary,
     }
+    log.info("population match rate %.1f%% (%d/%d)", 100 * matched / pop, matched, pop)
     (cfg.path("processed") / "_identity_summary.json").write_text(
         json.dumps(summary, indent=2), encoding="utf-8"
     )

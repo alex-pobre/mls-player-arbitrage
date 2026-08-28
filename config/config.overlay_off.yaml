@@ -101,10 +101,16 @@ entity_resolution:
   population_min_minutes: 500
   min_significant_token_len: 4
   fuzzy_similarity_threshold: 0.72
+  auto_accept_methods:
+  - exact_name_dob
+  - name_order_dob
+  - token_name_dob
   confidence:
     exact_name_dob: 1.0
+    name_order_dob: 0.95
     token_name_dob: 0.9
     fuzzy_name_dob: 0.75
+    given_name_only_dob: 0.5
     name_only_unique: 0.4
   known_absent_from_transfermarkt:
   - Matt Besler

@@ -86,6 +86,72 @@ def significant_tokens(normalized: str, min_len: int = 4) -> set[str]:
     }
 
 
+def surname_tokens(normalized: str, min_len: int = 4) -> set[str]:
+    """Significant tokens in a non-leading position -- the surname candidates.
+
+    The leading token of a Western-ordered name is the given name, and a given
+    name shared between two records is weak evidence: it is the shape of every
+    false token match the Phase 3 identity review found (David Mateos/David
+    Luiz, Jordy Delem/Jordy Kamba Kalonga, Jeffrey Gal/Jeffrey Ket), while all
+    32 correct ones shared a surname.
+
+    Every non-leading significant token counts, not just the last, because
+    Spanish and Portuguese names carry two surnames and the sources disagree
+    about which they record.
+
+    A single-token name has no surname evidence to offer and returns the empty
+    set: ``"Guly"`` against ``"Guly do Prado"`` is a proposal for a human, not
+    an automatic merge.
+
+    >>> sorted(surname_tokens("carlos emiro garces torres"))
+    ['emiro', 'garces', 'torres']
+    >>> surname_tokens("david mateos")
+    {'mateos'}
+    >>> surname_tokens("guly")
+    set()
+    """
+    tokens = normalized.split()
+    if len(tokens) <= 1:
+        return set()
+    return significant_tokens(" ".join(tokens[1:]), min_len)
+
+
+def is_name_order_variant(a: str, b: str, min_len: int = 4) -> bool:
+    """True when two names carry the same significant tokens in a different order.
+
+    American Soccer Analysis records East Asian names surname-first
+    (``"Son Heung-Min"``) where the Transfermarkt redistribution records them
+    surname-last (``"Heung-min Son"``). That is one name written under two
+    conventions, not two pieces of evidence, and a positional surname rule
+    would reject it -- so the ordering case is recognised explicitly rather
+    than left to fall through to a weaker tier.
+
+    Compares the FULL token multiset, not the significant tokens: ``"Son"`` and
+    ``"Min"`` fall below the significance floor, and dropping them would leave
+    ``"Son Heung-Min"`` with a single token and no ordering to test. The floor
+    exists to stop a common token being read as evidence on its own, which is
+    not the question here -- requiring every token to appear on both sides is a
+    stricter condition than any single-token rule, not a looser one.
+
+    Requires at least two tokens and at least one significant one, so that a
+    name made entirely of particles cannot qualify.
+
+    >>> is_name_order_variant("son heung min", "heung min son")
+    True
+    >>> is_name_order_variant("david mateos", "david luiz")
+    False
+    >>> is_name_order_variant("nuno coelho", "nuno andre coelho")
+    False
+    """
+    ta, tb = a.split(), b.split()
+    return (
+        len(ta) >= 2
+        and sorted(ta) == sorted(tb)
+        and a != b
+        and bool(significant_tokens(a, min_len))
+    )
+
+
 def name_similarity(a: str, b: str) -> float:
     """Similarity of two normalised names in ``[0, 1]``.
 

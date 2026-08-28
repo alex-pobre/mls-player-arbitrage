@@ -138,14 +138,40 @@ entity_resolution:
 
   # Fuzzy tier: exact DOB block + name similarity at or above this ratio.
   # Catches nickname forms ("Maxi Urruti" vs "Maximiliano Urruti").
-  # Auto-accepted but always flagged for manual review.
+  # Proposal-only since Phase 4 -- see auto_accept_methods below.
   fuzzy_similarity_threshold: 0.72
 
+  # WHICH TIERS ARE MERGED. A tier not listed here still runs and still records
+  # its candidate in the `proposed_*` columns, but `source_player_id` stays null,
+  # so nothing downstream joins on it. Only a human verdict of `correct` in
+  # identity_review_adjudications.csv promotes a proposal into a match.
+  #
+  # SET FROM MEASUREMENT, NOT PREFERENCE (Phase 3 sampled review, n=40):
+  #   token_name_dob     8.6% error  [3%, 22%]   -> merged, once tightened to
+  #                                                 require a shared SURNAME:
+  #                                                 all 3 errors shared only a
+  #                                                 given name, all 32 correct
+  #                                                 matches shared a surname.
+  #   fuzzy_name_dob    75.0% error  [30%, 95%]  -> proposal only
+  #   name_only_unique 100.0% error  [21%, 100%] -> proposal only
+  # A 75%/100% error rate is not coverage. The 10 in-population players the two
+  # weak tiers contributed are a smaller loss than the ~8 wrong merges they
+  # carried. See reports/identity_review.md.
+  #
+  # name_order_dob is merged on evidence at least as strong as an exact match:
+  # the same significant tokens in a different order, within the same DOB block.
+  auto_accept_methods:
+    - exact_name_dob
+    - name_order_dob
+    - token_name_dob
+
   confidence:
-    exact_name_dob: 1.00
-    token_name_dob: 0.90
-    fuzzy_name_dob: 0.75
-    name_only_unique: 0.40   # review-only; never auto-accepted
+    exact_name_dob: 1.00     # exact normalised name + DOB
+    name_order_dob: 0.95     # same tokens, source ordering conventions differ
+    token_name_dob: 0.90     # shared surname token + DOB
+    fuzzy_name_dob: 0.75     # proposal only
+    given_name_only_dob: 0.50  # proposal only -- the shape of every known error
+    name_only_unique: 0.40   # proposal only
 
   # Records that must resolve to NO MATCH with reason "absent_from_source".
   # These are players with substantial MLS careers and live transfermarkt.com
