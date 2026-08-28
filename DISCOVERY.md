@@ -173,26 +173,30 @@ fee-bearing.**
 
 §10.2 reported a 69.2% auto-resolution rate (69.8% as built) without an error
 rate attached. A hand-adjudicated sample of 40 of the 73 non-exact matches
-(`reports/identity_review.md`) found **17.5%** wrong overall — but the pooled
-figure conceals the finding:
+(`reports/identity_review.md`) found 7 wrong. The pooled 17.5% that produced was
+reported at the Phase 3 gate and is **superseded**: it conceals the finding and
+should not be quoted. The rate is per tier, and the tiers below are the Phase 4
+ones — T2 split in two once the shape of its failures was clear.
 
-| Tier | In population | Error rate |
-| --- | ---: | ---: |
-| `name_only_unique` (T4) | 2 | 100% (1/1) |
-| `fuzzy_name_dob` (T3) | 8 | 75% (3/4) |
-| `token_name_dob` (T2) | 63 | 8.6% (3/35) |
+| Tier | Merged | Candidates | Decided | Error rate |
+| --- | :---: | ---: | ---: | ---: |
+| `name_only_unique` (T4) | no | 2 | 1 | 100% |
+| `fuzzy_name_dob` (T3) | no | 8 | 4 | 75% |
+| `given_name_only_dob` (T2b) | no | 16 | 5 | 60% |
+| `token_name_dob` (T2, surname) | yes | 42 | 25 | **0%** |
+| `name_order_dob` (T1b) | yes | 5 | 5 | **0%** |
 
 Every wrong T2 match shared only a **given** name; all 32 correct ones shared a
 surname. The T3 failures come from `name_similarity` itself — single-letter
 initials and prefix matching score "a j cochran"/"junior alonso" and "marc
 pelosi"/"marcao" at 1.000.
 
-Rejections are applied to the artifact, not merely reported. Corrected match
-rate: **69.4% observed, 69.1% [68.8%, 69.3%] estimated.**
-
-**Open for the gate:** T3 and T4 should probably not be auto-accepted at all,
-and T2 should probably require a shared surname. Both are matcher-policy
-changes, so they are recommended rather than made unilaterally.
+**Resolved at the Phase 3 gate, implemented in Phase 4.** T3 and T4 no longer
+merge; T2 requires a shared surname. Rejections are applied to the artifact, not
+merely reported, and a `correct` verdict now promotes a withheld proposal. Match
+rate: **69.8% under the old policy → 68.4% under the new one → 68.6% after human
+verdicts,** all recomputed by `identity_review.py` rather than quoted. See
+METHODOLOGY.md §8.
 
 ### Resolution 4 — §6's league-strength gap is larger than recorded
 
@@ -835,12 +839,18 @@ Per brief §10:
 | `source` | `asa` / `transfermarkt` / `mlspa` |
 | `source_player_id` | native ID, or a synthetic key for MLSPA (no IDs) |
 | `source_name` | name as it appears at source |
-| `matching_method` | `id_native` / `exact_name_dob` / `token_name_dob` / `fuzzy_name_dob` / `manual` |
-| `confidence` | tier-derived score |
-| `manual_review_flag` | T3/T4 and all fuzzy matches |
+| `matching_method` | the tier that produced the match, or `no_match` |
+| `confidence` | tier-derived score, or 1.00 once a reviewer has confirmed the row |
+| `manual_review_flag` | everything but an exact name+DOB agreement, until a human rules on it |
 
-**Uncertain matches are never silently merged.** T3/T4 rows persist as
-unresolved with the flag set.
+**Uncertain matches are never silently merged.** As built in Phase 2 the weak
+tiers merged with the flag set; §0.2 Resolution 3 measured what that cost, and
+Phase 4 stopped it. A tier outside `entity_resolution.auto_accept_methods` now
+records its candidate in `proposed_source_player_id` and leaves
+`source_player_id` null, so the pair stays reviewable and no downstream join can
+reach it. The map gained `accepted_via`, `proposed_*` and the reason code
+`tier_not_auto_accepted`; the current schema is tabulated in DATA_DICTIONARY.md,
+with the per-tier error rates beside it.
 
 ---
 

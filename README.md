@@ -78,7 +78,7 @@ Established empirically in Phase 1 and corrected in Phase 2:
 | --- | --- | --- |
 | Coverage | ~100%, 2013–2026 | 28% (2015) → 92% (2025) |
 | Cohorts at T+3 | 8 | **3** |
-| Entity resolution needed | none | 69.4% matched, 69.1% [68.8, 69.3] estimated correct |
+| Entity resolution needed | none | 68.6% matched, zero errors observed in the merged tiers |
 | Survivorship bias | none detected | **confirmed present** |
 
 **The binding constraint is market value, not performance.** Market-value
@@ -208,7 +208,7 @@ counted, excluded from both the feature and target sides, and reported.
 | [PHASE2_REVIEW.md](PHASE2_REVIEW.md) · [PHASE3_REVIEW.md](PHASE3_REVIEW.md) | Gate reviews |
 | [PROJECT_BRIEF.md](PROJECT_BRIEF.md) | Original specification |
 | `reports/prediction_date_validation.md` | Generated: the four-calendar validation |
-| `reports/identity_review.md` | Generated: sampled match audit, 17.5% tail error rate |
+| `reports/identity_review.md` | Generated: per-tier match error rates, and the accept policy they set |
 | `reports/missingness.md` | Generated: brief §12, and the minutes-threshold sweep |
 | `reports/league_strength_scope.md` | Generated: what §15 can and cannot support |
 | `reports/salary_contamination.md` | Generated: the §32 contamination diagnostic |

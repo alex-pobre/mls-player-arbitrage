@@ -165,6 +165,13 @@ entity_resolution:
     - name_order_dob
     - token_name_dob
 
+  # T2 evidence rule. True: a shared token counts only if it sits in a
+  # non-leading position on BOTH sides -- a surname, not a given name.
+  # Set False to reproduce the pre-Phase-4 rule, under which any shared
+  # significant token merged. Kept switchable so the effect of the change is a
+  # number this repository recomputes, not one quoted from a review.
+  require_shared_surname_for_token_tier: true
+
   confidence:
     exact_name_dob: 1.00     # exact normalised name + DOB
     name_order_dob: 0.95     # same tokens, source ordering conventions differ

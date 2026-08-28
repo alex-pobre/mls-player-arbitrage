@@ -2,7 +2,7 @@
 
 **Generated** by `python -m src.features.registry` from the declarations in `src/features/registry.py`. Do not edit by hand — edit the registry, which is also what the leakage audit is rendered from, so the two cannot disagree.
 
-Generated: 2026-08-28T03:07:32+00:00
+Generated: 2026-08-28T18:39:23+00:00
 Panel: `data/processed/prediction_points.parquet`, 47 columns, all declared.
 
 The unit is one **prediction point**: a player, a feature season T, and a prediction date of 1 February of T+1. Every value in the row was knowable on that date unless the Usage column says otherwise.
@@ -72,3 +72,54 @@ Listed so the audit can be checked for omissions rather than only for what survi
 | `season_name` | ASA /players | Full MLS career season list, including seasons after the prediction date. Leaks both survival and continued employment. Dropped at the interim boundary, not left for a later phase to remember. |
 | `transfers.market_value_in_eur` | TM transfers | The valuation at transfer date. Near-circular with a fee target, and Transfermarkt revalues in response to transfers. |
 | `clubs.domestic_competition_id (as history)` | TM clubs.csv | Each club's present-day competition. Valid as a label today, invalid as a statement about a past season. |
+
+## The identity map
+
+`data/processed/player_identity_map.parquet` — the ASA ↔ Transfermarkt crosswalk that `tm_player_id` and every market-value column are read through. It is not part of the panel, so it has no registry entry above, but the confidence attaching to those columns is decided here.
+
+| Column | Meaning |
+| --- | --- |
+| `canonical_player_id` | ASA player_id. ASA owns identity; the spine needs no matching. |
+| `source` | Which system the row describes -- `asa` or `transfermarkt`. |
+| `source_player_id` | The matched identifier, or null. THIS IS THE JOIN KEY: a proposal never populates it, so no downstream join can pick up a candidate no one has accepted. |
+| `source_name` | The matched record's name as that source spells it. |
+| `matching_method` | The tier that produced the match. `no_match` when none did. |
+| `confidence` | Tier confidence, or 1.00 once a reviewer has confirmed the row. |
+| `accepted_via` | `auto_tier` if the accept policy merged it, `manual_review` if a human verdict promoted it, empty if it is not a match. |
+| `proposed_source_player_id` | A candidate the policy declined to merge. Carried so the pair stays reviewable; never a join key, and cleared once a reviewer decides it either way. |
+| `proposed_source_name` | That candidate's name. |
+| `proposed_method` | The tier that produced the proposal. |
+| `proposed_confidence` | That tier's confidence. |
+| `manual_review_flag` | False only for an exact name+DOB agreement or a row a human has already ruled on. |
+| `no_match_reason` | Why there is no match. `tier_not_auto_accepted` means a candidate EXISTS and was withheld -- distinct from `no_tm_record_for_dob`, which is absence from the redistribution, and from `manual_review_rejected`. |
+| `in_population` | Whether the player meets the >=500-minute frame. Set from ASA, never from match success. |
+
+### Error rate by matching tier
+
+**Do not use a pooled error rate for this table.** The tiers differ by more than an order of magnitude, and the pooled 17.5% first reported in Phase 3 was misleading in both directions: it overstated the risk in the tier carrying almost all the rows and understated it in the small tiers that were nearly all wrong. Which tier produced a row is the only thing that tells you what confidence it deserves.
+
+Measured on a seeded stratified sample of 40 of the 73 non-exact candidates, adjudicated by hand against name, date of birth, nationality, position and height. `data/external/identity_review_adjudications.csv` holds the verdicts and the evidence for each.
+
+| Tier | Merged into the map | Candidates | Decided | Wrong | Error rate | 95% Wilson |
+| --- | :---: | ---: | ---: | ---: | ---: | --- |
+| `name_only_unique` | proposal only | 2 | 1 | 1 | 100.0% | 21%–100% |
+| `fuzzy_name_dob` | proposal only | 8 | 4 | 3 | 75.0% | 30%–95% |
+| `given_name_only_dob` | proposal only | 16 | 5 | 3 | 60.0% | 23%–88% |
+| `token_name_dob` | yes | 42 | 25 | 0 | 0.0% | 0%–13% |
+| `name_order_dob` | yes | 5 | 5 | 0 | 0.0% | 0%–43% |
+| `exact_name_dob` | yes | 1,219 | not sampled | — | — | zero name+DOB ambiguity across the population (Phase 2) |
+
+A tier marked *proposal only* records its candidate in the `proposed_*` columns and stops. It reaches `source_player_id` only if a reviewer records a `correct` verdict, which is why `accepted_via` exists: it separates rows the machine merged from rows a person did.
+
+### Match rate
+
+| | Matched | Rate | Status |
+| --- | ---: | ---: | --- |
+| Previous policy (all tiers merged, any shared token) | 1,292 | 69.8% | observed |
+| Current policy, before any human verdict | 1,266 | 68.4% | observed |
+| After the reviewer's rejections and promotions | 1,269 | 68.6% | observed |
+| Less the errors expected in the merged rows nobody reviewed (0.0) | — | 68.6% [68.4%, 68.6%] | estimated |
+
+Of the 1,851 players in the modelling population. The population frame is set from ASA minutes and never from match success — an unmatched player stays in it, with a reason code.
+
+Full derivation, including what the accept policy recovers without any human verdict at all, in `reports/identity_review.md`.

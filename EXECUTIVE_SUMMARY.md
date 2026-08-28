@@ -154,11 +154,16 @@ valuation at the prediction date are older, play less and earn less than half as
 much. Market value is therefore never imputed as missing-at-random, and every
 Track 2 result is reported on both the full frame and the matched subset.
 
-**The entity resolution has a measured error rate.** A hand-adjudicated sample
-of the non-exact matching tiers found **17.5%** wrong — concentrated badly, at
-8.6% for shared-surname matches against 75% for fuzzy ones. Every wrong match
-shared only a *given* name. The rejections were applied to the artifact, not
-merely reported, and the corrected match rate is 69.1% [68.8%, 69.3%].
+**The entity resolution has a measured error rate, and the matcher was rebuilt
+around it.** A hand-adjudicated sample of the non-exact tiers found the error
+rate is not one number: 100% for name-only matches, 75% for fuzzy ones, and — once
+they were separated out — 60% for matches sharing only a *given* name, against 0%
+for matches sharing a surname. Quote the tier, never a pooled figure. The two weak
+tiers no longer merge at all; they record a candidate and wait for a reviewer.
+That costs 1.4pp of raw coverage (69.8% → 68.4%, 68.6% after human verdicts) and
+removes an estimated eight wrong merges. Held against the adjudications with all
+human verdicts withheld, the policy alone rejects **all seven** pairs the
+reviewer judged wrong and keeps 30 of the 33 judged right.
 
 **A league-strength adjustment is not feasible here, and none will be invented.**
 Of 1,036 players who entered MLS and 651 who left, **zero** have performance

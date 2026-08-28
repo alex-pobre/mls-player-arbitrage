@@ -154,12 +154,21 @@ valuation presence travel as observed covariates; every Track 2 result is
 reported on both the full ASA frame and the matched subset; Track 1 is the
 control.
 
-### 5. Entity resolution carries a measured error rate
+### 5. Entity resolution carries a measured error rate, and it is per tier
 
-69.4% of the modelling population resolves to Transfermarkt after human review,
-with an estimated 69.1% [68.8%, 69.3%] correct. The non-exact matching tiers
-carry a sampled error rate of **17.5%**, concentrated badly: 8.6% for shared
-surnames against 75% for fuzzy matches. See `reports/identity_review.md`.
+68.6% of the modelling population resolves to Transfermarkt. **There is no single
+error rate for this crosswalk and a pooled one should not be quoted.** On the
+hand-adjudicated sample, matches resting on a shared surname or a name-order
+variant were 0/30 wrong; matches resting on a shared given name, a fuzzy score or
+a name alone ran 60–100% wrong. Only the first group is merged. The rest are
+recorded as proposals that no downstream join can see, and enter the map only on
+a reviewer's verdict.
+
+Consequences for anyone using a market-value figure: `matching_method` and
+`accepted_via` travel with every row, the per-tier rates are tabulated in
+`DATA_DICTIONARY.md`, and 31.4% of the population carries no Transfermarkt record
+at all — retained with a reason code, never dropped. See
+`reports/identity_review.md`.
 
 ### 6. No league-strength adjustment exists
 

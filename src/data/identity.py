@@ -134,10 +134,15 @@ def _match_one(
     by_name: dict[str, list[dict]],
     min_token_len: int,
     fuzzy_threshold: float,
+    require_shared_surname: bool = True,
 ) -> tuple[dict | None, str, float, str]:
     """Resolve a single ASA player against Transfermarkt.
 
     Returns ``(candidate_or_None, matching_method, confidence, reason)``.
+
+    ``require_shared_surname=False`` restores the pre-Phase-4 T2 rule, where any
+    shared significant token merged. It exists so the effect of the change is a
+    number this repository can recompute rather than one quoted from a review.
     """
     norm = normalize_name(asa_name)
 
@@ -185,7 +190,7 @@ def _match_one(
     # coincidence two Davids can produce; a shared date of birth plus a shared
     # surname is not.
     surnames = surname_tokens(norm, min_token_len)
-    if surnames:
+    if require_shared_surname and surnames:
         shared = [c for c in cands if surnames & c["surnames"]]
         if len(shared) == 1:
             return shared[0], "token_name_dob", 0.90, ""
@@ -200,7 +205,9 @@ def _match_one(
     if tokens:
         shared = [c for c in cands if tokens & c["tokens"]]
         if len(shared) == 1:
-            return shared[0], "given_name_only_dob", 0.50, ""
+            method = "given_name_only_dob" if require_shared_surname else "token_name_dob"
+            conf = 0.50 if require_shared_surname else 0.90
+            return shared[0], method, conf, ""
         if len(shared) > 1:
             return None, "", 0.0, REASON_AMBIGUOUS
 
@@ -226,6 +233,7 @@ def build_identity_map(cfg: Config) -> pd.DataFrame:
     min_token_len = int(er["min_significant_token_len"])
     fuzzy_threshold = float(er["fuzzy_similarity_threshold"])
     auto_accept = set(er["auto_accept_methods"])
+    require_surname = bool(er["require_shared_surname_for_token_tier"])
 
     asa = pd.read_parquet(interim / "asa_players.parquet")
     population = build_population_frame(cfg, interim)
@@ -277,7 +285,7 @@ def build_identity_map(cfg: Config) -> pd.DataFrame:
     for r in asa.itertuples(index=False):
         cand, method, conf, reason = _match_one(
             r.player_name, r.birth_date, by_dob, by_name,
-            min_token_len, fuzzy_threshold,
+            min_token_len, fuzzy_threshold, require_surname,
         )
         in_pop = r.player_id in pop_ids
         # A candidate in a tier outside the accept policy is a proposal: it is
@@ -380,6 +388,12 @@ def apply_adjudications(cfg: Config, idmap: pd.DataFrame) -> tuple[pd.DataFrame,
     idmap.loc[promote, "source_name"] = idmap.loc[promote, "proposed_source_name"]
     idmap.loc[promote, "matching_method"] = idmap.loc[promote, "proposed_method"]
     idmap.loc[promote, "no_match_reason"] = ""
+    # The proposal has been decided, so it stops being one: `matching_method`
+    # now carries the tier and `accepted_via` records who accepted it. Leaving
+    # the columns populated would make a settled row look like a pending one.
+    idmap.loc[promote, ["proposed_source_player_id", "proposed_source_name"]] = None
+    idmap.loc[promote, "proposed_method"] = ""
+    idmap.loc[promote, "proposed_confidence"] = 0.0
 
     confirm = is_confirmed & (has_match | promote)
     idmap.loc[confirm, "confidence"] = 1.00

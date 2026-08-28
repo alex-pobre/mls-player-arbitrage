@@ -276,46 +276,103 @@ default.
 
 ## 8. Entity resolution and its measured error rate
 
-Phase 2 built the crosswalk; Phase 3 measured how much of it is right.
+Phase 2 built the crosswalk; Phase 3 measured how much of it is right; Phase 4
+changed the matcher on the strength of the measurement.
 
-`python -m src.data.identity_review` → `reports/identity_review.md`.
+`python -m src.data.identity_review` → `reports/identity_review.md`, and the
+per-tier table is carried into `DATA_DICTIONARY.md` beside the identity map's
+schema.
 
-A seeded stratified sample of 40 of the 73 non-exact auto-accepted matches was
-adjudicated by hand, with the evidence for each verdict recorded in
+A seeded stratified sample of 40 of the 73 non-exact candidates was adjudicated
+by hand, with the evidence for each verdict recorded in
 `data/external/identity_review_adjudications.csv`. Three uncertain pairs were
 checked against external sources rather than guessed.
 
-| Tier | In population | Reviewed | Wrong | Error rate |
-| --- | ---: | ---: | ---: | ---: |
-| `name_only_unique` | 2 | 1 | 1 | 100% |
-| `fuzzy_name_dob` | 8 | 4 | 3 | 75% |
-| `token_name_dob` | 63 | 35 | 3 | 8.6% |
+### The pooled rate was the wrong summary
 
-Pooled: **17.5%** (7/40), 95% Wilson [8.8%, 31.9%].
+Phase 3 reported a pooled **17.5%** (7/40). That figure is not used here and
+should not be quoted: it overstates the risk in the tier carrying almost every
+row and understates it in the small tiers that were nearly all wrong. The tiers
+differ by more than an order of magnitude, so the rate a reader needs is the one
+attaching to the tier that produced the row in front of them.
 
-The pooled figure hides the finding. The tiers differ by more than an order of
-magnitude, and the failures have a shape: **every wrong token match shared only
-a given name** — David Mateos/David Luiz, Jordy Delem/Jordy Kamba Kalonga,
-Jeffrey Gal/Jeffrey Ket — while all 32 correct ones shared a surname. The fuzzy
-failures come from the similarity function: single-letter initials and prefix
-matching score "a j cochran"/"junior alonso" and "marc pelosi"/"marcao" at 1.000.
+| Tier | Merged | Candidates | Decided | Wrong | Error rate | 95% Wilson |
+| --- | :---: | ---: | ---: | ---: | ---: | --- |
+| `name_only_unique` | proposal only | 2 | 1 | 1 | 100.0% | 21%–100% |
+| `fuzzy_name_dob` | proposal only | 8 | 4 | 3 | 75.0% | 30%–95% |
+| `given_name_only_dob` | proposal only | 16 | 5 | 3 | 60.0% | 23%–88% |
+| `token_name_dob` | yes | 42 | 25 | 0 | 0.0% | 0%–13% |
+| `name_order_dob` | yes | 5 | 5 | 0 | 0.0% | 0%–43% |
+| `exact_name_dob` | yes | 1,219 | not sampled | — | — | zero name+DOB ambiguity across the population (Phase 2) |
 
-Three match rates are kept apart:
+The failures had a shape, and it is the shape the tiers are now cut along:
+**every wrong token match shared only a given name** — David Mateos/David Luiz,
+Jordy Delem/Jordy Kamba Kalonga, Jeffrey Gal/Jeffrey Ket — while all 32 correct
+ones shared a surname. The fuzzy failures come from the similarity function
+itself: single-letter initials and prefix matching score "a j cochran"/"junior
+alonso" and "marc pelosi"/"marcao" at 1.000.
 
-| Quantity | Value | Status |
-| --- | ---: | --- |
-| As the tiers produced it | 69.8% | observed |
-| After the reviewer's rejections were applied | 69.4% | observed |
-| Less errors expected to remain unreviewed (6.4) | 69.1% [68.8%, 69.3%] | estimated |
+### What changed in Phase 4
 
-Rejections are applied to the artifact, not merely reported: `identity.py`
-demotes them to `no_match` with reason `manual_review_rejected`.
+Two matcher-policy changes, both stated in `config/config.yaml` rather than
+buried in code, and both traceable to a row of the table above.
 
-**Open recommendation for the gate:** on this evidence the fuzzy and name-only
-tiers should not be auto-accepted at all — they contribute 10 players (0.5pp of
-match rate) and an estimated 8 of them are wrong. Requiring T2's shared token to
-be a *surname* would also have caught all three bad token matches. Both are
-matcher-policy changes and are recommended rather than made unilaterally.
+1. **`fuzzy_name_dob` and `name_only_unique` no longer merge.** At 75% and 100%
+   error they are not coverage. They now record their candidate in the
+   `proposed_*` columns with `source_player_id` left null, so nothing downstream
+   joins on them and the pair stays in the review queue with its evidence.
+2. **`token_name_dob` requires a shared *surname*** — a token in a non-leading
+   position on both sides — not any shared significant token. Candidates that
+   share only a given name became their own tier, `given_name_only_dob`, also
+   proposal-only. Splitting them out is what makes the 60% error rate above
+   visible; under the old rule it was averaged into the token tier's 8.6%.
+
+A purely positional surname rule would have rejected four correct matches, all
+East Asian names that ASA writes surname-first and the redistribution writes
+surname-last. Those are recognised as `name_order_dob`: the same token multiset
+in a different order, within the same date-of-birth block. Requiring *every*
+token to appear on both sides is stricter than any single-token rule, not looser.
+
+**A human verdict is the only route past the policy.** A `correct` adjudication
+promotes a proposal into a match, stamped `accepted_via = manual_review`; an
+`incorrect` verdict demotes a match to `no_match` with reason
+`manual_review_rejected`. Rejections are applied to the artifact, not merely
+reported.
+
+### Does the policy find what the humans found?
+
+Held against the 40 adjudications with every human verdict withheld from the
+matcher, the accept policy **alone** withholds all 7 pairs the reviewer judged
+incorrect, and merges 30 of the 33 judged correct. The 3 it withholds — Guly do
+Prado/Guly, Mamadou Fall/Mamadou Mbacke, Dominic Iankov/Dominik Yankov — are
+restored by the verdicts already on file. Two of them share only a given name
+and the third is a transliteration variant, so a rule that admitted them would
+also have admitted the errors; they are the price of the policy, and a reviewer
+already paid it.
+
+### The match rate, recomputed
+
+Both policies are run by `identity_review.py` on the same data, so this is a
+measurement rather than a comparison with a figure quoted from an earlier phase.
+Human verdicts are excluded from the first two rows so the comparison isolates
+the rule change.
+
+| Quantity | Matched | Rate | Status |
+| --- | ---: | ---: | --- |
+| Previous policy — all tiers merge, any shared token counts | 1,292 | 69.8% | observed |
+| Phase 4 policy — exact / name-order / shared-surname | 1,266 | **68.4%** | observed |
+| After the reviewer's rejections and promotions | 1,269 | 68.6% | observed |
+| Less errors expected in the merged rows nobody reviewed (0.0) | — | 68.6% [68.4%, 68.6%] | estimated |
+
+Of 1,851 players in the modelling population. The change costs **1.4pp** of raw
+coverage and buys a merged set with **zero** observed errors across 30 decided
+adjudications, against an estimated 8 wrong merges retained under the old rule.
+The corrected estimate now coincides with the observed rate because the residual
+is zero; the interval's lower bound is driven by the Wilson upper bound on 0/25
+and 0/5, not by any error actually seen.
+
+The population frame is set from ASA minutes and never from match success — an
+unmatched player stays in the population, with a reason code.
 
 ---
 

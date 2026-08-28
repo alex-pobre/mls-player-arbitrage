@@ -326,6 +326,141 @@ def audit_coverage(cfg: Config) -> dict:
     }
 
 
+# The identity map is not a panel column, so it has no registry entry -- but
+# `tm_player_id` and every market-value column downstream inherit its confidence,
+# and a reader who does not know which tier produced a row cannot judge it. The
+# per-tier rates below are read from the review's own output rather than
+# transcribed, so they cannot drift from the measurement.
+IDENTITY_MAP_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("canonical_player_id", "ASA player_id. ASA owns identity; the spine needs no matching."),
+    ("source", "Which system the row describes -- `asa` or `transfermarkt`."),
+    ("source_player_id", "The matched identifier, or null. THIS IS THE JOIN KEY: "
+                         "a proposal never populates it, so no downstream join can "
+                         "pick up a candidate no one has accepted."),
+    ("source_name", "The matched record's name as that source spells it."),
+    ("matching_method", "The tier that produced the match. `no_match` when none did."),
+    ("confidence", "Tier confidence, or 1.00 once a reviewer has confirmed the row."),
+    ("accepted_via", "`auto_tier` if the accept policy merged it, `manual_review` if "
+                     "a human verdict promoted it, empty if it is not a match."),
+    ("proposed_source_player_id", "A candidate the policy declined to merge. Carried "
+                                  "so the pair stays reviewable; never a join key, and "
+                                  "cleared once a reviewer decides it either way."),
+    ("proposed_source_name", "That candidate's name."),
+    ("proposed_method", "The tier that produced the proposal."),
+    ("proposed_confidence", "That tier's confidence."),
+    ("manual_review_flag", "False only for an exact name+DOB agreement or a row a "
+                           "human has already ruled on."),
+    ("no_match_reason", "Why there is no match. `tier_not_auto_accepted` means a "
+                        "candidate EXISTS and was withheld -- distinct from "
+                        "`no_tm_record_for_dob`, which is absence from the "
+                        "redistribution, and from `manual_review_rejected`."),
+    ("in_population", "Whether the player meets the >=500-minute frame. Set from ASA, "
+                      "never from match success."),
+)
+
+
+def identity_review_results(cfg: Config) -> dict | None:
+    """Per-tier error rates from the last `python -m src.data.identity_review` run.
+
+    Returns None on a fresh clone that has not run the review, so the dictionary
+    degrades to a pointer rather than inventing numbers.
+    """
+    path = cfg.path("reports") / "identity_review.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def render_identity_map_section(cfg: Config) -> list[str]:
+    """The identity map's schema and, crucially, its per-tier confidence."""
+    L = [
+        "## The identity map",
+        "",
+        "`data/processed/player_identity_map.parquet` — the ASA ↔ Transfermarkt "
+        "crosswalk that `tm_player_id` and every market-value column are read "
+        "through. It is not part of the panel, so it has no registry entry above, "
+        "but the confidence attaching to those columns is decided here.",
+        "",
+        "| Column | Meaning |",
+        "| --- | --- |",
+    ]
+    for name, meaning in IDENTITY_MAP_COLUMNS:
+        L.append(f"| `{name}` | {meaning} |")
+
+    res = identity_review_results(cfg)
+    L += [
+        "",
+        "### Error rate by matching tier",
+        "",
+        "**Do not use a pooled error rate for this table.** The tiers differ by "
+        "more than an order of magnitude, and the pooled 17.5% first reported in "
+        "Phase 3 was misleading in both directions: it overstated the risk in the "
+        "tier carrying almost all the rows and understated it in the small tiers "
+        "that were nearly all wrong. Which tier produced a row is the only thing "
+        "that tells you what confidence it deserves.",
+        "",
+    ]
+    if res is None:
+        L += ["_Not yet measured in this working copy. Run "
+              "`python -m src.data.identity_review` to regenerate._", ""]
+        return L
+
+    L += [
+        f"Measured on a seeded stratified sample of {res['reviewed']} of the "
+        f"{res['non_exact_candidates']} non-exact candidates, adjudicated by hand "
+        "against name, date of birth, nationality, position and height. "
+        "`data/external/identity_review_adjudications.csv` holds the verdicts and "
+        "the evidence for each.",
+        "",
+        "| Tier | Merged into the map | Candidates | Decided | Wrong | Error rate | 95% Wilson |",
+        "| --- | :---: | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for method, m in sorted(res["by_method"].items(),
+                            key=lambda kv: -(kv[1]["error_rate"] or 0)):
+        rate = "—" if m["error_rate"] is None else f"{100 * m['error_rate']:.1f}%"
+        ci = ("—" if m["error_rate"] is None else
+              f"{100 * m['error_rate_ci95'][0]:.0f}%–{100 * m['error_rate_ci95'][1]:.0f}%")
+        L.append(f"| `{method}` | {'yes' if m['merged_by_policy'] else 'proposal only'} | "
+                 f"{m['candidates']} | {m['decided']} | {m['incorrect']} | {rate} | {ci} |")
+
+    prev, cur = res["previous_policy"], res["current_policy"]
+    L += [
+        f"| `exact_name_dob` | yes | {res['exact_matches']:,} | not sampled | — | — | "
+        "zero name+DOB ambiguity across the population (Phase 2) |",
+        "",
+        "A tier marked *proposal only* records its candidate in the `proposed_*` "
+        "columns and stops. It reaches `source_player_id` only if a reviewer "
+        "records a `correct` verdict, which is why `accepted_via` exists: it "
+        "separates rows the machine merged from rows a person did.",
+        "",
+        "### Match rate",
+        "",
+        "| | Matched | Rate | Status |",
+        "| --- | ---: | ---: | --- |",
+        f"| Previous policy (all tiers merged, any shared token) | {prev['matched']:,} | "
+        f"{100 * prev['match_rate']:.1f}% | observed |",
+        f"| Current policy, before any human verdict | {cur['matched']:,} | "
+        f"{100 * cur['match_rate']:.1f}% | observed |",
+        f"| After the reviewer's rejections and promotions | "
+        f"{res['matched_after_adjudication']:,} | "
+        f"{100 * res['match_rate_after_adjudication']:.1f}% | observed |",
+        f"| Less the errors expected in the merged rows nobody reviewed "
+        f"({res['expected_incorrect_remaining']}) | — | "
+        f"{100 * res['corrected_match_rate']:.1f}% "
+        f"[{100 * res['corrected_match_rate_ci95'][0]:.1f}%, "
+        f"{100 * res['corrected_match_rate_ci95'][1]:.1f}%] | estimated |",
+        "",
+        f"Of the {res['population']:,} players in the modelling population. The "
+        "population frame is set from ASA minutes and never from match success — "
+        "an unmatched player stays in it, with a reason code.",
+        "",
+        "Full derivation, including what the accept policy recovers without any "
+        "human verdict at all, in `reports/identity_review.md`.",
+        "",
+    ]
+    return L
+
+
 def render_data_dictionary(cfg: Config, coverage: dict) -> str:
     L = [
         "# DATA_DICTIONARY.md",
@@ -362,6 +497,7 @@ def render_data_dictionary(cfg: Config, coverage: dict) -> str:
     for name, src, why in BANNED:
         L.append(f"| `{name}` | {src} | {why} |")
     L.append("")
+    L += render_identity_map_section(cfg)
     return "\n".join(L)
 
 

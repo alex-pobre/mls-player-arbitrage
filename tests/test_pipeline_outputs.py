@@ -187,6 +187,60 @@ class TestIdentityMap:
         assert tm["source_player_id"].isna().all()
         assert (tm["no_match_reason"] == "manual_review_rejected").all()
 
+    def test_only_accepted_tiers_or_a_human_verdict_produce_a_join_key(self) -> None:
+        """The Phase 4 accept policy, checked on the artifact rather than the code.
+
+        A tier outside `auto_accept_methods` may propose a candidate, but only a
+        reviewer can turn one into a `source_player_id`. If this ever fails, a
+        75%-wrong tier is silently in the market-value join.
+        """
+        idmap = pd.read_parquet(PROCESSED / "player_identity_map.parquet")
+        accept = set(cfg.require("entity_resolution", "auto_accept_methods"))
+        matched = idmap[(idmap["source"] == "transfermarkt")
+                        & idmap["source_player_id"].notna()]
+
+        auto = matched[matched["accepted_via"] == "auto_tier"]
+        assert set(auto["matching_method"]) <= accept, (
+            f"merged without a human verdict from a tier outside the policy: "
+            f"{sorted(set(auto['matching_method']) - accept)}"
+        )
+        assert set(matched["accepted_via"]) <= {"auto_tier", "manual_review"}
+
+        promoted = matched[matched["accepted_via"] == "manual_review"]
+        adj_path = cfg.path("external") / "identity_review_adjudications.csv"
+        confirmed = set()
+        if adj_path.exists():
+            adj = pd.read_csv(adj_path)
+            confirmed = set(adj.loc[adj["verdict"] == "correct", "canonical_player_id"])
+        assert set(promoted["canonical_player_id"]) <= confirmed, (
+            "a row was promoted without a `correct` verdict behind it"
+        )
+
+    def test_a_proposal_is_never_a_join_key(self) -> None:
+        """`proposed_*` exists so a withheld candidate stays reviewable. It must
+        never be reachable by a join, and it must never sit alongside a match."""
+        idmap = pd.read_parquet(PROCESSED / "player_identity_map.parquet")
+        tm = idmap[idmap["source"] == "transfermarkt"]
+        both = tm[tm["source_player_id"].notna() & tm["proposed_source_player_id"].notna()]
+        assert both.empty, "a row cannot be both matched and awaiting a decision"
+
+        proposals = tm[tm["proposed_source_player_id"].notna()]
+        assert (proposals["no_match_reason"] == "tier_not_auto_accepted").all()
+        assert proposals["manual_review_flag"].all(), (
+            "a withheld candidate that is not in the review queue is just a dropped one"
+        )
+
+    def test_the_weak_tiers_contribute_nothing_unreviewed(self) -> None:
+        """Measured at 75% and 100% wrong. Nothing from them may reach the panel
+        on the matcher's say-so alone."""
+        idmap = pd.read_parquet(PROCESSED / "player_identity_map.parquet")
+        weak = idmap[(idmap["source"] == "transfermarkt")
+                     & idmap["matching_method"].isin(
+                         ["fuzzy_name_dob", "name_only_unique", "given_name_only_dob"])
+                     & idmap["source_player_id"].notna()]
+        assert (weak["accepted_via"] == "manual_review").all(), weak[
+            ["canonical_player_id", "matching_method", "accepted_via"]].to_dict("records")
+
     def test_no_canonical_id_maps_to_two_source_ids(self) -> None:
         idmap = pd.read_parquet(PROCESSED / "player_identity_map.parquet")
         tm = idmap[(idmap["source"] == "transfermarkt") & idmap["source_player_id"].notna()]
