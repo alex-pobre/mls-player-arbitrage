@@ -203,3 +203,215 @@ survivorship:
   exit_horizons: [1, 2, 3]
   # Compensation tiers (USD guaranteed compensation) for exit-rate breakdown.
   compensation_tier_bounds: [100000, 250000, 500000, 1000000]
+
+# ---------------------------------------------------------------------------
+# PHASE 3 -- point-in-time convention, roster-rule reference data
+# ---------------------------------------------------------------------------
+
+prediction:
+  # Prediction date = 1 February of year T+1, where T is the feature season.
+  #
+  # PROPOSED in Phase 1, VALIDATED in Phase 3 against three independent
+  # calendars rather than assumed. See reports/prediction_date_validation.md
+  # and METHODOLOGY.md.
+  #
+  # Summary of the validation:
+  #   * MLSPA release -- the final salary release for season T precedes
+  #     1 Feb T+1 in all 13 completed seasons (latest observed: 2020-12-01).
+  #   * Transfermarkt -- a late-autumn valuation batch precedes 1 Feb T+1 in
+  #     every season except 2015, where the last batch before the date is
+  #     2015-03-01, giving 337-day median staleness.
+  #   * MLS window -- 1 Feb falls at or immediately before the opening of the
+  #     MLS Primary Transfer Window in every sourced season.
+  month: 2
+  day: 1
+
+  # MLS Primary and Secondary Transfer Windows, per calendar year.
+  # Each entry is individually sourced; `confidence` records how well attested
+  # the dates are. These are REFERENCE DATA, not derived from any dataset --
+  # they define what "knowable at the prediction date" means for a transfer
+  # whose recorded date is a window boundary rather than a true event date.
+  #
+  # `confidence: inferred` means the year's dates could not be sourced and the
+  # fallback below applies. The validation script reports such years explicitly.
+  mls_transfer_windows:
+    2015:
+      primary: {open: "2015-02-18", close: "2015-05-12"}
+      secondary: {open: "2015-07-08", close: "2015-08-06"}
+      confidence: sourced
+      source: "mlssoccer.com -- MLS primary transfer window closes on Tuesday night; secondary window to open July 8"
+    2016:
+      primary: {open: null, close: null}
+      secondary: {open: "2016-07-04", close: "2016-08-03"}
+      confidence: inferred
+      source: "Primary-window dates for 2016 could not be sourced. Secondary window from mlssoccer.com 2016 summer window tracker."
+    2017:
+      primary: {open: "2017-02-14", close: "2017-05-08"}
+      secondary: {open: "2017-07-10", close: "2017-08-09"}
+      confidence: sourced
+      source: "orlandocitysc.com -- League Rules: MLS Transfer Windows (2017 reference year)"
+    2018:
+      primary: {open: "2018-02-07", close: "2018-05-01"}
+      secondary: {open: null, close: null}
+      confidence: sourced
+      source: "MLS 2018 primary window dates as reported by mlssoccer.com"
+    2019:
+      primary: {open: "2019-02-13", close: "2019-05-07"}
+      secondary: {open: null, close: null}
+      confidence: sourced
+      source: "mlssoccer.com -- MLS 2019 Primary Transfer Window now open; runs until May 7"
+    2020:
+      primary: {open: "2020-02-12", close: "2020-05-05"}
+      secondary: {open: "2020-07-07", close: "2020-08-05"}
+      confidence: sourced
+      source: "mlssoccer.com -- 2020 MLS Roster Rules and Regulations"
+    2021:
+      # COVID. The 2021 season began 17 April and FIFA approved amended window
+      # dates: originally 2021-02-10 to 2021-05-04, moved to 03-10 / 06-01.
+      # The amended dates are the operative ones and are the ones used here.
+      primary: {open: "2021-03-10", close: "2021-06-01"}
+      secondary: {open: null, close: null}
+      confidence: sourced
+      source: "mlssoccer.com -- Official: 2021 MLS Primary Transfer Window dates amended"
+    2022:
+      primary: {open: "2022-02-10", close: "2022-05-04"}
+      secondary: {open: "2022-07-07", close: "2022-08-04"}
+      confidence: sourced
+      source: "mlssoccer.com -- 2022 MLS Roster Rules and Regulations"
+    2023:
+      primary: {open: "2023-01-31", close: "2023-04-24"}
+      secondary: {open: null, close: null}
+      confidence: sourced
+      source: "mlssoccer.com -- MLS transfer windows: Key dates for the 2023 season"
+    2024:
+      primary: {open: "2024-01-31", close: "2024-04-23"}
+      secondary: {open: "2024-07-18", close: "2024-08-31"}
+      confidence: sourced
+      source: "mlssoccer.com -- MLS transfer windows: Key dates for the 2024 season"
+    2025:
+      primary: {open: "2025-01-31", close: "2025-04-23"}
+      secondary: {open: "2025-07-24", close: "2025-08-21"}
+      confidence: sourced
+      source: "mlssoccer.com -- MLS transfer windows: Key dates for the 2025 season"
+    2026:
+      primary: {open: "2026-01-26", close: "2026-03-26"}
+      secondary: {open: "2026-07-13", close: "2026-09-02"}
+      confidence: sourced
+      source: "mlssoccer.com -- MLS transfer windows: Key dates for the 2026 season"
+
+  # Fallback close dates for a year with no sourced window, as month-day.
+  # Set to the LATEST close observed across 2015-2026 so the fallback is
+  # conservative: it widens the ambiguity band rather than narrowing it, and
+  # therefore never invents knowledge.
+  window_close_fallback:
+    primary: "06-01"      # widest observed primary close (2021, COVID-amended)
+    secondary: "09-02"    # widest observed secondary close (2026)
+
+  # How a transfer recorded on a window-boundary date becomes a plausible event
+  # INTERVAL. Transfermarkt rounds 19.7% of transfers to a window boundary; the
+  # stamped date is then a marker for "somewhere in this window", not an event
+  # date. See DISCOVERY.md 7.3 and PHASE2_REVIEW.md 6.
+  boundary_interval_rules:
+    "01-01":
+      # OPENING boundary of the winter / MLS primary window of that year.
+      # Earliest = the stamped date; latest = that window's close.
+      window: primary
+      anchor: open
+    "06-30":
+      # Mid-year boundary: European season end, MLS secondary window vicinity.
+      window: secondary
+      anchor: open
+    "12-31":
+      # CLOSING boundary of the calendar year. MLS player contracts run to
+      # 31 December, so this stamps an end-of-contract departure whose
+      # effective date IS 31 December. Treated as exact, not as an interval.
+      window: none
+      anchor: exact
+
+roster_rules:
+  # MLS Maximum Salary Budget Charge, per season, nominal USD.
+  #
+  # PUBLISHED LEAGUE FIGURES, transcribed from the sources named below. Not
+  # derived from the salary data and not interpolated: a season with no sourced
+  # figure is left absent and its derived flag left null.
+  #
+  # Used to derive `is_high_earner_estimated` -- guaranteed compensation above
+  # the season's maximum budget charge. That is NOT Designated Player status:
+  # Targeted Allocation Money can buy a player's budget charge down below the
+  # maximum, and guaranteed compensation is not identical to a budget charge.
+  # The `_estimated` suffix is mandatory wherever the field appears.
+  max_salary_budget_charge:
+    2015: 436250     # Designated Player Rule reference / MLS roster rules
+    2016: 457500     # Designated Player Rule reference / MLS roster rules
+    2017: 480625     # Designated Player Rule reference / MLS roster rules
+    2018: 504375     # Designated Player Rule reference / MLS roster rules
+    2019: 530000     # 2019 MLS Roster Rules and Regulations
+    2020: 612500     # mlssoccer.com -- 2020 MLS Roster Rules and Regulations
+    2021: 612500     # 2021 CBA -- salary budget 4.9m, max charge 612,500
+    2022: 612500     # mlssoccer.com -- 2022 MLS Roster Rules and Regulations
+    2023: 651250     # mlssoccer.com / socceramerica -- 2023 roster rules
+    2024: 683750     # 2024 MLS roster rules
+    2025: 743750     # 2025 MLS roster rules
+    2026: 803125     # 2026 MLS roster rules
+
+  u22_initiative:
+    # The U22 Initiative began in the 2021 season. A player is eligible for a
+    # U22 slot if he is 22 or younger in his first year eligible to play in MLS
+    # and is signing his FIRST MLS contract.
+    #
+    # Contract history is unavailable (DISCOVERY.md 6), so the second condition
+    # is approximated by "the player's first observed MLS season, using only
+    # data dated at or before the prediction date". That is a BACKWARD-looking
+    # quantity and therefore legitimate; the banned field is ASA's
+    # FORWARD-looking career-season list (DISCOVERY.md 7.2).
+    first_season: 2021
+    max_age_at_first_season: 22
+    # Age evaluated at 31 December of the season, matching the published rule's
+    # League Year convention ("22 years old or younger in the League Year").
+    age_reference_month_day: "12-31"
+
+  # Hand-checked Designated Players used to validate is_high_earner_estimated.
+  # Each is a player whose DP status in the named season is public record.
+  # The flag must recover them.
+  known_designated_players:
+    - {name: "David Villa", season: 2016, club: "New York City FC"}
+    - {name: "Sebastian Giovinco", season: 2016, club: "Toronto FC"}
+    - {name: "Kaka", season: 2016, club: "Orlando City SC"}
+    - {name: "Michael Bradley", season: 2016, club: "Toronto FC"}
+    - {name: "Jozy Altidore", season: 2017, club: "Toronto FC"}
+    - {name: "Miguel Almiron", season: 2017, club: "Atlanta United"}
+    - {name: "Nicolas Lodeiro", season: 2018, club: "Seattle Sounders FC"}
+    - {name: "Josef Martinez", season: 2018, club: "Atlanta United"}
+    - {name: "Zlatan Ibrahimovic", season: 2019, club: "LA Galaxy"}
+    - {name: "Carlos Vela", season: 2019, club: "Los Angeles FC"}
+    - {name: "Alejandro Pozuelo", season: 2020, club: "Toronto FC"}
+    - {name: "Gonzalo Higuain", season: 2021, club: "Inter Miami CF"}
+    - {name: "Hany Mukhtar", season: 2022, club: "Nashville SC"}
+    - {name: "Xherdan Shaqiri", season: 2022, club: "Chicago Fire FC"}
+    - {name: "Thiago Almada", season: 2022, club: "Atlanta United"}
+    - {name: "Lionel Messi", season: 2024, club: "Inter Miami CF"}
+    - {name: "Sergio Busquets", season: 2024, club: "Inter Miami CF"}
+    - {name: "Riqui Puig", season: 2024, club: "LA Galaxy"}
+    - {name: "Luis Suarez", season: 2024, club: "Inter Miami CF"}
+    - {name: "Emil Forsberg", season: 2024, club: "New York Red Bulls"}
+
+  # MLS permits at most three Designated Players per club. Used as an internal
+  # over-identification check on is_high_earner_estimated: club-seasons with
+  # more than three flagged players show where TAM buy-downs make guaranteed
+  # compensation a loose proxy for a budget charge.
+  max_designated_players_per_club: 3
+
+features:
+  # Multi-club seasons (253 rows, 2013-2026). ASA pools a player's whole season
+  # into one row when he played for several clubs, so performance totals cannot
+  # be attributed to one team environment.
+  #
+  # DECISION (Phase 3): carry `multi_club_season` as a feature, and exclude
+  # those rows from TEAM-ADJUSTED features specifically -- not from the panel.
+  # Minutes-weighting across clubs was rejected: ASA does not publish the
+  # per-club minutes split, so any weighting would invent an attribution the
+  # source grain does not support. See METHODOLOGY.md.
+  multi_club_seasons:
+    drop_from_panel: false
+    carry_indicator: true
+    exclude_from_team_adjusted: true

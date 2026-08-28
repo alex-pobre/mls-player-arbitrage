@@ -14,6 +14,9 @@
 
 project:
   name: mls-player-arbitrage
+
+project:
+  name: mls-player-arbitrage
   random_seed: 20260826
   as_of_date: '2026-08-26'
 paths:
@@ -136,3 +139,215 @@ survivorship:
   - 250000
   - 500000
   - 1000000
+prediction:
+  month: 2
+  day: 1
+  mls_transfer_windows:
+    2015:
+      primary:
+        open: '2015-02-18'
+        close: '2015-05-12'
+      secondary:
+        open: '2015-07-08'
+        close: '2015-08-06'
+      confidence: sourced
+      source: mlssoccer.com -- MLS primary transfer window closes on Tuesday night; secondary window to
+        open July 8
+    2016:
+      primary:
+        open: null
+        close: null
+      secondary:
+        open: '2016-07-04'
+        close: '2016-08-03'
+      confidence: inferred
+      source: Primary-window dates for 2016 could not be sourced. Secondary window from mlssoccer.com
+        2016 summer window tracker.
+    2017:
+      primary:
+        open: '2017-02-14'
+        close: '2017-05-08'
+      secondary:
+        open: '2017-07-10'
+        close: '2017-08-09'
+      confidence: sourced
+      source: 'orlandocitysc.com -- League Rules: MLS Transfer Windows (2017 reference year)'
+    2018:
+      primary:
+        open: '2018-02-07'
+        close: '2018-05-01'
+      secondary:
+        open: null
+        close: null
+      confidence: sourced
+      source: MLS 2018 primary window dates as reported by mlssoccer.com
+    2019:
+      primary:
+        open: '2019-02-13'
+        close: '2019-05-07'
+      secondary:
+        open: null
+        close: null
+      confidence: sourced
+      source: mlssoccer.com -- MLS 2019 Primary Transfer Window now open; runs until May 7
+    2020:
+      primary:
+        open: '2020-02-12'
+        close: '2020-05-05'
+      secondary:
+        open: '2020-07-07'
+        close: '2020-08-05'
+      confidence: sourced
+      source: mlssoccer.com -- 2020 MLS Roster Rules and Regulations
+    2021:
+      primary:
+        open: '2021-03-10'
+        close: '2021-06-01'
+      secondary:
+        open: null
+        close: null
+      confidence: sourced
+      source: 'mlssoccer.com -- Official: 2021 MLS Primary Transfer Window dates amended'
+    2022:
+      primary:
+        open: '2022-02-10'
+        close: '2022-05-04'
+      secondary:
+        open: '2022-07-07'
+        close: '2022-08-04'
+      confidence: sourced
+      source: mlssoccer.com -- 2022 MLS Roster Rules and Regulations
+    2023:
+      primary:
+        open: '2023-01-31'
+        close: '2023-04-24'
+      secondary:
+        open: null
+        close: null
+      confidence: sourced
+      source: 'mlssoccer.com -- MLS transfer windows: Key dates for the 2023 season'
+    2024:
+      primary:
+        open: '2024-01-31'
+        close: '2024-04-23'
+      secondary:
+        open: '2024-07-18'
+        close: '2024-08-31'
+      confidence: sourced
+      source: 'mlssoccer.com -- MLS transfer windows: Key dates for the 2024 season'
+    2025:
+      primary:
+        open: '2025-01-31'
+        close: '2025-04-23'
+      secondary:
+        open: '2025-07-24'
+        close: '2025-08-21'
+      confidence: sourced
+      source: 'mlssoccer.com -- MLS transfer windows: Key dates for the 2025 season'
+    2026:
+      primary:
+        open: '2026-01-26'
+        close: '2026-03-26'
+      secondary:
+        open: '2026-07-13'
+        close: '2026-09-02'
+      confidence: sourced
+      source: 'mlssoccer.com -- MLS transfer windows: Key dates for the 2026 season'
+  window_close_fallback:
+    primary: 06-01
+    secondary: 09-02
+  boundary_interval_rules:
+    01-01:
+      window: primary
+      anchor: open
+    06-30:
+      window: secondary
+      anchor: open
+    12-31:
+      window: none
+      anchor: exact
+roster_rules:
+  max_salary_budget_charge:
+    2015: 436250
+    2016: 457500
+    2017: 480625
+    2018: 504375
+    2019: 530000
+    2020: 612500
+    2021: 612500
+    2022: 612500
+    2023: 651250
+    2024: 683750
+    2025: 743750
+    2026: 803125
+  u22_initiative:
+    first_season: 2021
+    max_age_at_first_season: 22
+    age_reference_month_day: 12-31
+  known_designated_players:
+  - name: David Villa
+    season: 2016
+    club: New York City FC
+  - name: Sebastian Giovinco
+    season: 2016
+    club: Toronto FC
+  - name: Kaka
+    season: 2016
+    club: Orlando City SC
+  - name: Michael Bradley
+    season: 2016
+    club: Toronto FC
+  - name: Jozy Altidore
+    season: 2017
+    club: Toronto FC
+  - name: Miguel Almiron
+    season: 2017
+    club: Atlanta United
+  - name: Nicolas Lodeiro
+    season: 2018
+    club: Seattle Sounders FC
+  - name: Josef Martinez
+    season: 2018
+    club: Atlanta United
+  - name: Zlatan Ibrahimovic
+    season: 2019
+    club: LA Galaxy
+  - name: Carlos Vela
+    season: 2019
+    club: Los Angeles FC
+  - name: Alejandro Pozuelo
+    season: 2020
+    club: Toronto FC
+  - name: Gonzalo Higuain
+    season: 2021
+    club: Inter Miami CF
+  - name: Hany Mukhtar
+    season: 2022
+    club: Nashville SC
+  - name: Xherdan Shaqiri
+    season: 2022
+    club: Chicago Fire FC
+  - name: Thiago Almada
+    season: 2022
+    club: Atlanta United
+  - name: Lionel Messi
+    season: 2024
+    club: Inter Miami CF
+  - name: Sergio Busquets
+    season: 2024
+    club: Inter Miami CF
+  - name: Riqui Puig
+    season: 2024
+    club: LA Galaxy
+  - name: Luis Suarez
+    season: 2024
+    club: Inter Miami CF
+  - name: Emil Forsberg
+    season: 2024
+    club: New York Red Bulls
+  max_designated_players_per_club: 3
+features:
+  multi_club_seasons:
+    drop_from_panel: false
+    carry_indicator: true
+    exclude_from_team_adjusted: true
