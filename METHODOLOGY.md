@@ -213,7 +213,7 @@ That is not a contradiction: it is the visible boundary between two roster
 mechanisms, since a club may sign a ≤22-year-old on a first MLS contract as a
 Young Designated Player instead of through a U22 slot.
 
-### 6.2 `is_high_earner_estimated`
+### 6.2 `comp_above_max_budget_charge_estimated`
 
 Guaranteed compensation above the season's **published Maximum Salary Budget
 Charge** — a league figure transcribed into `config/config.yaml` with a named

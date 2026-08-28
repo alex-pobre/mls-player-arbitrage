@@ -121,7 +121,7 @@ who signed an MLS contract but never played is missed. 14 player-seasons are
 flagged both U22-eligible and high-earning, which is the boundary between the
 U22 and Young DP mechanisms rather than an error.
 
-`is_high_earner_estimated` was held to the same standard: derived from the
+`comp_above_max_budget_charge_estimated` was held to the same standard: derived from the
 season's **published Maximum Salary Budget Charge**, transcribed with a named
 source per season and never interpolated, then validated in both directions —
 100% recall on 20 hand-checked Designated Players, and 85% of club-seasons

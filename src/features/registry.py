@@ -181,7 +181,7 @@ REGISTRY: tuple[Entry, ...] = (
           "Club recorded against the compensation figure.", True, False, False,
           "Reference; team context comes from the performance side.",
           model_usage="reference"),
-    Entry("is_high_earner_estimated", "derived",
+    Entry("comp_above_max_budget_charge_estimated", "derived",
           "guaranteed_compensation > published Maximum Salary Budget Charge for the season",
           "ESTIMATED compensation tier. NOT Designated Player status: TAM buys "
           "budget charges down, and 85% of club-seasons exceed the three-DP limit "

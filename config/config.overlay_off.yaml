@@ -360,7 +360,64 @@ roster_rules:
     club: New York Red Bulls
   max_designated_players_per_club: 3
 features:
+  # Trailing window, in OBSERVED seasons, for the rolling means in
+  # src/features/trajectory.py.
+  trailing_seasons: 3
+
+  # LEAGUE STRENGTH: none. Phase 3 established the adjustment is infeasible on
+  # this data -- zero of 1,036 arrivals and 651 departures have performance
+  # observed on both sides, and the obvious fallback is selected on league
+  # standing by the club table's first-tier-only coverage. No coefficient is
+  # invented and no feature is adjusted for "league quality". Recorded here as
+  # a setting so its absence is a decision rather than an omission.
+  # See reports/league_strength_scope.md.
+  league_strength_adjustment: none
+
   multi_club_seasons:
     drop_from_panel: false
     carry_indicator: true
     exclude_from_team_adjusted: true
+
+# ---------------------------------------------------------------------------
+# PHASE 4 -- features and targets
+# ---------------------------------------------------------------------------
+
+targets:
+  # Horizons at which an outcome is built. T+2 is Track 2's PRIMARY: DISCOVERY
+  # section 5.1 showed T+3 has three usable cohorts, and a headline built on
+  # three cohorts is a headline built on three numbers.
+  horizons:
+  - 2
+  - 3
+
+  # Growth multiple that counts as a breakout (brief section 17 asks for a
+  # transparent definition). Arbitrary in an inspectable way, which is the point
+  # -- a fitted cut-point would be arbitrary in an uninspectable one.
+  breakout_multiple: 2.0
+
+  # SIGNIFICANT-TRANSFER THRESHOLD, EUR.
+  #
+  # SET FROM THE POWER CHECK, NOT FROM PREFERENCE. Run
+  # `python -m src.features.target_power` to reproduce; verdicts at T+2, over
+  # rolling-origin folds, against a reference AUC of 0.70:
+  #
+  #   any fee > 0   425 positives   5/5 folds pass    PASS
+  #   EUR 500k      264 positives   3/5 folds pass    MARGINAL
+  #   EUR 1m        193 positives   2/5 folds pass    MARGINAL
+  #   EUR 2m        132 positives   1/5 folds pass    MARGINAL
+  #   EUR 5m         70 positives   0/5 folds pass    FAIL
+  #
+  # The observed median in-window fee is EUR 790k, so EUR 1m sits just above the
+  # middle of the distribution it thresholds -- defensible as a definition, and
+  # still underpowered as a label. DISCOVERY section 9.2's preferred option 1 is
+  # therefore kept as a SECONDARY target, reported with its power verdict
+  # attached, and option 2 becomes primary: predict any fee-bearing sale
+  # (`target_any_fee_transfer_t2`), which is the only variant every fold
+  # supports, and model fee magnitude separately conditional on a sale.
+  #
+  # EUR 5m -- the figure that motivated the concern -- is confirmed infeasible.
+  # It is not modelled, and no result will be reported for it.
+  significant_transfer_threshold_eur: 1000000
+  significant_transfer_power_verdict: MARGINAL
+  primary_transfer_target: target_any_fee_transfer_t2
+

@@ -18,14 +18,26 @@ Both proxies below are therefore rebuilt from inputs that exist and are dated:
     the project banned is ASA's forward-looking career-season list
     (DISCOVERY.md 7.2), which is a different thing and is not used here.
 
-``is_high_earner_estimated``
+``comp_above_max_budget_charge_estimated``
     Guaranteed compensation above the season's **published Maximum Salary
     Budget Charge** — a league figure transcribed into configuration with a
     named source per season, not a quantile of our own salary distribution.
-    The field name says ``high_earner``, not ``designated_player``, because the
-    two are not the same: Targeted Allocation Money can buy a player's budget
-    charge below the maximum, and guaranteed compensation is not a budget
-    charge. :func:`validate_high_earner` measures both failure directions.
+
+    **This is a compensation tier. It is not Designated Player status, and the
+    field is named so that nothing downstream can read it as one.** It was
+    called ``is_high_earner_estimated`` through Phase 3; the Phase 3 gate found
+    that name too easy to promote in a sentence, because "high earner" invites
+    the reader to supply the league's own word for a high earner. The name now
+    says exactly what the arithmetic did: compensation above the maximum budget
+    charge.
+
+    The distinction is measured, not asserted. Targeted Allocation Money buys a
+    player's budget charge below the maximum, and guaranteed compensation is not
+    a budget charge — so the flag over-identifies, and by a lot:
+    :func:`validate_above_max_budget_charge` reports **236 of 277 club-seasons
+    (85%) carrying more than the three Designated Players MLS permits**. A flag
+    that fires three times too often at club level is a tier, and using it as a
+    designation would misdescribe five sixths of the clubs in the panel.
 
 Neither field is a roster designation. Both carry the ``_estimated`` suffix
 wherever they appear, per brief section 16 and section 45.
@@ -116,8 +128,8 @@ def derive_u22_eligible(
     return out
 
 
-def derive_high_earner(cfg: Config, panel: pd.DataFrame) -> pd.Series:
-    """``is_high_earner_estimated``: compensation above the season's max charge.
+def derive_above_max_budget_charge(cfg: Config, panel: pd.DataFrame) -> pd.Series:
+    """``comp_above_max_budget_charge_estimated``: compensation above the season's max charge.
 
     ``NA`` where the season has no published maximum charge in configuration,
     or where no compensation observation was available at the prediction date.
@@ -136,8 +148,8 @@ def derive_high_earner(cfg: Config, panel: pd.DataFrame) -> pd.Series:
 # validation
 # --------------------------------------------------------------------------
 
-def validate_high_earner(cfg: Config, panel: pd.DataFrame) -> dict:
-    """Two-sided validation of ``is_high_earner_estimated``.
+def validate_above_max_budget_charge(cfg: Config, panel: pd.DataFrame) -> dict:
+    """Two-sided validation of ``comp_above_max_budget_charge_estimated``.
 
     **Recall** against a hand-checked list of Designated Players whose status
     in a named season is public record. A DP earns above the maximum budget
@@ -171,7 +183,7 @@ def validate_high_earner(cfg: Config, panel: pd.DataFrame) -> dict:
             })
             continue
         row = hit.iloc[0]
-        flagged = row["is_high_earner_estimated"]
+        flagged = row["comp_above_max_budget_charge_estimated"]
         recall_rows.append({
             "name": entry["name"], "season": season, "club": entry.get("club"),
             "found_in_panel": True,
@@ -190,7 +202,7 @@ def validate_high_earner(cfg: Config, panel: pd.DataFrame) -> dict:
     recall = (sum(r["passed"] for r in found) / len(found)) if found else 0.0
 
     # Over-identification: flagged players per club-season.
-    flagged_panel = panel[panel["is_high_earner_estimated"].fillna(False).astype(bool)]
+    flagged_panel = panel[panel["comp_above_max_budget_charge_estimated"].fillna(False).astype(bool)]
     per_club = (flagged_panel[flagged_panel["team_id"].notna()]
                 .groupby(["season", "team_id"]).size())
     over = per_club[per_club > limit]
@@ -226,7 +238,7 @@ def validate_u22(cfg: Config, panel: pd.DataFrame) -> dict:
     applicable = panel[panel["season"] >= first_year]
     flagged = applicable[applicable["u22_slot_eligible_estimated"].fillna(False).astype(bool)]
 
-    contradiction = flagged[flagged["is_high_earner_estimated"].fillna(False).astype(bool)]
+    contradiction = flagged[flagged["comp_above_max_budget_charge_estimated"].fillna(False).astype(bool)]
     return {
         "first_applicable_season": first_year,
         "applicable_player_seasons": int(len(applicable)),
@@ -238,7 +250,7 @@ def validate_u22(cfg: Config, panel: pd.DataFrame) -> dict:
             "median": float(flagged["age_at_league_year_end"].median()) if len(flagged) else None,
             "max": float(flagged["age_at_league_year_end"].max()) if len(flagged) else None,
         },
-        "flagged_and_high_earner": int(len(contradiction)),
-        "flagged_and_high_earner_names": sorted(
+        "flagged_and_above_max_budget_charge": int(len(contradiction)),
+        "flagged_and_above_max_budget_charge_names": sorted(
             contradiction["player_name"].astype(str).tolist())[:10],
     }

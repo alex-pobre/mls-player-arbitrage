@@ -129,7 +129,7 @@ is pre-registered before results are visible.
 Historical DP / U22 / Homegrown designation is not available as structured data.
 Two proxies exist, both suffixed `_estimated`:
 
-- **`is_high_earner_estimated`** — compensation above the season's published
+- **`comp_above_max_budget_charge_estimated`** — compensation above the season's published
   Maximum Salary Budget Charge. Recall on 20 hand-checked Designated Players is
   100%, but **236 of 277 club-seasons (85%) exceed the league's three-DP limit**
   under this flag, up to 11 at one club. Targeted Allocation Money buys budget

@@ -94,7 +94,7 @@ build.
 **Estimates are labelled as estimates.** Historical roster designation does not
 exist as data. The two proxies built from what does exist carry a mandatory
 `_estimated` suffix and a measured accuracy — including the inconvenient half:
-`is_high_earner_estimated` recovers 100% of 20 hand-checked Designated Players
+`comp_above_max_budget_charge_estimated` recovers 100% of 20 hand-checked Designated Players
 but flags more than three players at 85% of club-seasons, so it is a
 compensation tier and **not** a DP proxy.
 

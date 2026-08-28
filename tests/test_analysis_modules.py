@@ -190,7 +190,7 @@ class TestAsaOnlyTierRendering:
             "age_at_prediction_date": [25.0, 30.0],
             "minutes_played": [1000, 2000],
             "guaranteed_compensation": [100_000.0, 200_000.0],
-            "is_high_earner_estimated": pd.array([False, False], dtype="boolean"),
+            "comp_above_max_budget_charge_estimated": pd.array([False, False], dtype="boolean"),
             "comp_target_observable_t2": [True, False],
         })
         out = missingness.informative_missingness(panel)

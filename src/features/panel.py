@@ -338,7 +338,7 @@ def build(cfg: Config) -> tuple[pd.DataFrame, dict]:
     xg_all = pd.read_parquet(interim / "asa_player_xgoals.parquet")
     first_seen = roster_status.first_observed_season(xg_all)
     panel["first_observed_mls_season"] = panel["player_id"].map(first_seen)
-    panel["is_high_earner_estimated"] = roster_status.derive_high_earner(cfg, panel)
+    panel["comp_above_max_budget_charge_estimated"] = roster_status.derive_above_max_budget_charge(cfg, panel)
     panel["u22_slot_eligible_estimated"] = roster_status.derive_u22_eligible(
         cfg, panel, first_seen)
 
@@ -357,7 +357,7 @@ def build(cfg: Config) -> tuple[pd.DataFrame, dict]:
         "salary_coverage": round(float(panel["guaranteed_compensation"].notna().mean()), 4),
         "market_value_coverage": round(float(panel["market_value_eur"].notna().mean()), 4),
         "roster_status": {
-            "high_earner": roster_status.validate_high_earner(cfg, panel),
+            "above_max_budget_charge": roster_status.validate_above_max_budget_charge(cfg, panel),
             "u22": roster_status.validate_u22(cfg, panel),
         },
     }
@@ -375,8 +375,8 @@ def main() -> None:
     ap.add_argument("--config", default=None)
     a = ap.parse_args()
     _, summary = build(load_config(a.config))
-    hs = summary["roster_status"]["high_earner"]
-    log.info("is_high_earner_estimated: recall on %d hand-checked DPs = %.0f%%; "
+    hs = summary["roster_status"]["above_max_budget_charge"]
+    log.info("comp_above_max_budget_charge_estimated: recall on %d hand-checked DPs = %.0f%%; "
              "%d/%d club-seasons exceed the %d-DP limit",
              hs["known_dp_found_in_panel"], 100 * hs["known_dp_recall"],
              hs["club_seasons_over_dp_limit"], hs["club_seasons_evaluated"],

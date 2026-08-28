@@ -335,7 +335,7 @@ class TestPredictionPointsLeakage:
     def test_roster_proxies_carry_the_estimated_suffix(self) -> None:
         """Brief section 45: estimated quantities must never read as observed."""
         p = self._panel()
-        for col in ("is_high_earner_estimated", "u22_slot_eligible_estimated"):
+        for col in ("comp_above_max_budget_charge_estimated", "u22_slot_eligible_estimated"):
             assert col in p.columns
         assert not {"is_designated_player", "dp_status", "u22_status"} & set(p.columns)
 
@@ -345,10 +345,10 @@ class TestPredictionPointsLeakage:
         before = p[p["season"] < first]
         assert before["u22_slot_eligible_estimated"].isna().all()
 
-    def test_high_earner_flag_recovers_hand_checked_designated_players(self) -> None:
+    def test_budget_charge_flag_recovers_hand_checked_designated_players(self) -> None:
         import json
         s = json.loads((PROCESSED / "_panel_summary.json").read_text(encoding="utf-8"))
-        hs = s["roster_status"]["high_earner"]
+        hs = s["roster_status"]["above_max_budget_charge"]
         assert hs["known_dp_found_in_panel"] >= 15
         assert hs["known_dp_recall"] == 1.0, [
             c for c in hs["known_dp_checks"] if not c["passed"]

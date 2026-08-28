@@ -66,12 +66,12 @@ def _panel(**overrides) -> pd.DataFrame:
 class TestHighEarner:
     def test_above_the_published_max_charge_is_flagged(self) -> None:
         """2023's published Maximum Salary Budget Charge is $651,250."""
-        got = roster_status.derive_high_earner(
+        got = roster_status.derive_above_max_budget_charge(
             cfg, _panel(guaranteed_compensation=[700_000.0]))
         assert bool(got.iloc[0])
 
     def test_below_the_max_charge_is_not_flagged(self) -> None:
-        got = roster_status.derive_high_earner(
+        got = roster_status.derive_above_max_budget_charge(
             cfg, _panel(guaranteed_compensation=[600_000.0]))
         assert not bool(got.iloc[0])
 
@@ -82,18 +82,18 @@ class TestHighEarner:
                      birth_date=pd.to_datetime(["2000-01-01", "2000-01-01"]),
                      guaranteed_compensation=[550_000.0, 550_000.0],
                      team_id=["T1", "T1"])
-        got = roster_status.derive_high_earner(cfg, two)
+        got = roster_status.derive_above_max_budget_charge(cfg, two)
         assert bool(got.iloc[0]) and not bool(got.iloc[1])
 
     def test_missing_compensation_is_null_not_false(self) -> None:
-        got = roster_status.derive_high_earner(
+        got = roster_status.derive_above_max_budget_charge(
             cfg, _panel(guaranteed_compensation=[None]))
         assert pd.isna(got.iloc[0])
 
     def test_season_without_a_sourced_charge_is_null(self) -> None:
         """No interpolation. An unsourced season stays unsourced rather than
         acquiring a fabricated threshold."""
-        got = roster_status.derive_high_earner(
+        got = roster_status.derive_above_max_budget_charge(
             cfg, _panel(season=[2011], guaranteed_compensation=[9_000_000.0]))
         assert pd.isna(got.iloc[0])
 
@@ -164,9 +164,9 @@ class TestHighEarnerValidation:
             "player_id": ["p1"], "player_name": ["Lionel Messi"],
             "season": [2024], "team_id": ["T1"],
             "guaranteed_compensation": [20_000_000.0],
-            "is_high_earner_estimated": pd.array([True], dtype="boolean"),
+            "comp_above_max_budget_charge_estimated": pd.array([True], dtype="boolean"),
         })
-        res = roster_status.validate_high_earner(cfg, panel)
+        res = roster_status.validate_above_max_budget_charge(cfg, panel)
         assert res["known_dp_found_in_panel"] == 1
         assert res["known_dp_recall"] == 1.0
 
@@ -175,9 +175,9 @@ class TestHighEarnerValidation:
             "player_id": ["p1"], "player_name": ["Lionel Messi"],
             "season": [2024], "team_id": ["T1"],
             "guaranteed_compensation": [None],
-            "is_high_earner_estimated": pd.array([None], dtype="boolean"),
+            "comp_above_max_budget_charge_estimated": pd.array([None], dtype="boolean"),
         })
-        res = roster_status.validate_high_earner(cfg, panel)
+        res = roster_status.validate_above_max_budget_charge(cfg, panel)
         assert res["known_dp_recall"] == 0.0
 
     def test_over_identification_against_the_dp_limit_is_reported(self) -> None:
@@ -191,8 +191,8 @@ class TestHighEarnerValidation:
             "season": [2023] * n,
             "team_id": ["T1"] * n,
             "guaranteed_compensation": [1_000_000.0] * n,
-            "is_high_earner_estimated": pd.array([True] * n, dtype="boolean"),
+            "comp_above_max_budget_charge_estimated": pd.array([True] * n, dtype="boolean"),
         })
-        res = roster_status.validate_high_earner(cfg, panel)
+        res = roster_status.validate_above_max_budget_charge(cfg, panel)
         assert res["club_seasons_over_dp_limit"] == 1
         assert res["max_flagged_in_one_club_season"] == n

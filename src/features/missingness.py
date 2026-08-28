@@ -107,8 +107,8 @@ def informative_missingness(panel: pd.DataFrame) -> dict:
             "median_guaranteed_compensation": (
                 None if df["guaranteed_compensation"].dropna().empty
                 else int(df["guaranteed_compensation"].median())),
-            "share_high_earner_estimated": (
-                round(float(df["is_high_earner_estimated"].fillna(False).astype(bool).mean()), 4)
+            "share_above_max_budget_charge_estimated": (
+                round(float(df["comp_above_max_budget_charge_estimated"].fillna(False).astype(bool).mean()), 4)
                 if len(df) else None),
             "comp_target_observable_t2": (
                 round(float(df["comp_target_observable_t2"].astype(bool).mean()), 4)
@@ -267,8 +267,8 @@ def render(cfg: Config, res: dict) -> str:
             f"${_num(im['market_value_missing']['median_guaranteed_compensation'])} | "
             f"${_num(im['market_value_present']['median_guaranteed_compensation'])} |",
             f"| Share flagged high earner (estimated) | "
-            f"{_pct(im['market_value_missing']['share_high_earner_estimated'])} | "
-            f"{_pct(im['market_value_present']['share_high_earner_estimated'])} |",
+            f"{_pct(im['market_value_missing']['share_above_max_budget_charge_estimated'])} | "
+            f"{_pct(im['market_value_present']['share_above_max_budget_charge_estimated'])} |",
             f"| Compensation outcome observable at T+2 | "
             f"{_pct(im['market_value_missing']['comp_target_observable_t2'])} | "
             f"{_pct(im['market_value_present']['comp_target_observable_t2'])} |",
