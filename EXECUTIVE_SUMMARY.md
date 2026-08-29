@@ -102,13 +102,43 @@ compensation tier and **not** a DP proxy.
 
 ## 5. Best-performing model
 
-*Pending — Phase 5.*
+**LightGBM, on all three targets, out-of-sample across five rolling-origin
+folds.** Gradient boosting beats both regularised linear families everywhere,
+and on the compensation track it is the *only* family that clears the
+pre-registered bar.
+
+| Target | Naive bar | LightGBM | Margin | Folds beaten |
+| --- | ---: | ---: | ---: | --- |
+| Compensation at T+2 (R²) | 0.608 | **0.714** | +0.106 | 5/5 |
+| Market value at T+2 (R²) | 0.361 | **0.641** | +0.280 | 5/5 |
+| Any fee-bearing sale (AUC) | 0.702 | **0.772** | +0.071 | 5/5 |
+
+Ridge and elastic net score 0.601 and 0.604 on compensation, against a bar of
+0.608 — an 85-feature linear model worth about what one variable is worth. That
+is the result DISCOVERY §8.2 predicted before any model existed, and it is
+reported as a failure of those families rather than smoothed into an average.
 
 ## 6. Temporal validation results
 
-*Pending — Phase 5.* Rolling-origin only. Fold-level results will be reported
-individually; a mean across Track 2's two or three test folds would conceal more
-than it conveys.
+Five expanding-window folds, 2019–2023. **No target shows a material trend
+across folds** — the largest implied movement over the panel is 0.043 of R²,
+below the 0.05 threshold at which a slope is worth the word. The Phase 4 gate
+blocked on a coverage confound that would have made a fold trend
+uninterpretable; the answer is that there is no trend for it to contaminate, and
+none is claimed.
+
+Track 2's fold-to-fold movement additionally reverses sign once folds are
+matched on label coverage (−0.011 → +0.001), which is a second reason not to
+read anything into it.
+
+**Interval calibration.** Track 1 covers 79.6% at a nominal 80% and 90.0% at
+90%, on 5 of 5 folds. Track 2 covers 76.8% and 88.2%, on 4 of 5. Both are
+calibrated. Both are wide: a 90% Track 1 interval spans a factor of 4.5.
+
+Fold-level results are reported individually in
+`reports/model_performance.md`, with label coverage in the same row as every
+metric. A mean across five folds is a summary of five numbers, and the five
+numbers are the finding.
 
 ## 7. Key findings
 

@@ -2,11 +2,10 @@
 
 **A recruitment decision-support system for Major League Soccer.**
 
-> **Status: Phase 4 of 7 complete.** Data foundation built and validated, the
-> point-in-time panel assembled and audited, and the feature and target layers
-> built on top of it. No models yet. Results sections will be populated only
-> after the pipeline that produces them has actually run — see
-> [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
+> **Status: Phase 5 of 7 complete.** Data foundation built and validated, the
+> point-in-time panel assembled and audited, features and targets built on top
+> of it, and models fitted and temporally validated. Every number below the fold
+> is out-of-sample — see [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
 
 ---
 
@@ -147,7 +146,11 @@ python -m src.features.salary_contamination      # brief §32 diagnostic
 python -m src.features.target_power              # run BEFORE choosing a threshold
 python -m src.features.build_model_frame         # features + targets
 python -m src.features.registry                  # regenerates the two audits
-pytest                                           # 248 tests
+
+python -m src.models.train                       # baselines FIRST, then models
+python -m src.models.diagnostics                 # §19 collinearity, §33 ablation, §23 positions
+python -m src.models.report                      # -> reports/model_performance.md
+pytest                                           # 276 tests
 ```
 
 ASA-only tier (no Transfermarkt):
@@ -225,7 +228,7 @@ counted, excluded from both the feature and target sides, and reported.
 | [DATA_DICTIONARY.md](DATA_DICTIONARY.md) | *Generated.* Every column of both tables, the identity map's per-tier error rates, and every field deliberately excluded |
 | [MODEL_CARD.md](MODEL_CARD.md) | Intended use, inputs, limitations — written before the model, on purpose |
 | [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) | The findings so far, and what is still pending |
-| [PHASE2_REVIEW.md](PHASE2_REVIEW.md) · [PHASE3_REVIEW.md](PHASE3_REVIEW.md) · [PHASE4_REVIEW.md](PHASE4_REVIEW.md) | Gate reviews |
+| [PHASE2_REVIEW.md](PHASE2_REVIEW.md) · [PHASE3_REVIEW.md](PHASE3_REVIEW.md) · [PHASE4_REVIEW.md](PHASE4_REVIEW.md) · [PHASE5_REVIEW.md](PHASE5_REVIEW.md) | Gate reviews |
 | [PROJECT_BRIEF.md](PROJECT_BRIEF.md) | Original specification |
 | `reports/prediction_date_validation.md` | Generated: the four-calendar validation |
 | `reports/identity_review.md` | Generated: per-tier match error rates, and the accept policy they set |
@@ -233,6 +236,7 @@ counted, excluded from both the feature and target sides, and reported.
 | `reports/league_strength_scope.md` | Generated: what §15 can and cannot support |
 | `reports/salary_contamination.md` | Generated: the §32 contamination diagnostic |
 | `reports/transfer_target_power.md` | Generated: is the transfer target adequately powered? |
+| `reports/model_performance.md` | Generated: per-fold results, interval calibration, ablation, position comparison |
 | `reports/data_quality.md` | Generated: 23 checks, coverage, missingness |
 | `reports/survivorship_analysis.md` | Generated: exit rates, selection bias |
 | `reports/mlspa_verification.md` | Generated: ASA vs MLSPA reconciliation |
@@ -250,8 +254,8 @@ Still to come: `SCOUTING_FRAMEWORK.md`, `DECISION_FRAMEWORK.md`,
 | 2 | Ingestion, entity resolution, data quality | ✅ complete |
 | 3 | Panel construction, leakage audit, feature registry | ✅ complete |
 | 4 | Features and targets | ✅ complete |
-| 5 | Modelling and temporal validation | next |
-| 6 | Backtest, undervaluation signal, Opportunity Score | |
+| 5 | Modelling and temporal validation | ✅ complete |
+| 6 | Backtest, undervaluation signal, Opportunity Score | next |
 | 7 | Dashboard, scouting layer, documentation | |
 
 Each phase ends at a gate: build → test → audit → review → stop.

@@ -294,7 +294,17 @@ def run_target(cfg: Config, frame: pd.DataFrame, target: str,
 
     folds = validation.rolling_origin(d.seasons.tolist())
     if not folds:
-        return {"target": target, "error": "not enough seasons to form a fold"}
+        # Distinguish "this target does not exist in this configuration" from
+        # "there is not enough history". Under the ASA-only tier every Track 2
+        # target is empty by design, and reporting that as a fold shortage would
+        # describe a data problem that is not there.
+        reason = ("the Transfermarkt overlay is disabled, so this target has no "
+                  "observations -- expected under the ASA-only tier"
+                  if len(d) == 0 and not cfg.overlay_enabled else
+                  f"only {d.seasons.nunique()} seasons carry a label; "
+                  f"{validation.MIN_TRAIN_SEASONS + 1} are needed to score a fold")
+        log.warning("%s not evaluated: %s", target, reason)
+        return {"target": target, "error": reason, "design": d.summary()}
 
     coverage = validation.label_coverage_by_season(frame, target, d.horizon)
 

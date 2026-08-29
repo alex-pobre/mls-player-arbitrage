@@ -837,6 +837,160 @@ than published at its nominal width.
 
 ---
 
+## 16. Phase 5 results — modelling and temporal validation
+
+`python -m src.models.train` · `python -m src.models.diagnostics` ·
+`python -m src.models.report` → `reports/model_performance.md`.
+
+Every figure is out-of-sample under expanding-window rolling-origin validation:
+train on seasons up to S, test on S+1. Hyperparameters are chosen inside each
+training fold on a held-out training season, never against the test fold. Five
+scored folds, 2019–2023.
+
+### 16.1 The gate condition, answered
+
+§15.1 required Track 1 to **beat** the naive baseline. The bar is a univariate
+regression of the target on the compensation known at the prediction date,
+fitted per fold.
+
+| Model | R² mean | Range | vs bar | Beats bar |
+| --- | ---: | --- | ---: | --- |
+| LightGBM | **0.714** | 0.694–0.754 | **+0.106** | **5/5 ✅** |
+| `salary_at_prediction_date_fitted` (the bar) | 0.608 | 0.566–0.683 | — | — |
+| Elastic net | 0.604 | 0.564–0.632 | −0.004 | 2/5 ❌ |
+| Ridge | 0.601 | 0.566–0.662 | −0.007 | 2/5 ❌ |
+
+**Only the gradient-boosted model clears the bar. Both linear models fail it**,
+and they fail it narrowly enough that "roughly as good as one variable" is the
+accurate description of an 85-feature ridge here. That is exactly what DISCOVERY
+§8.2 predicted: compensation is mechanically related to its own past, and a
+linear model cannot add to that relationship.
+
+**The margin against the 0.087 reference.** §15.1 named 0.087 — what salary adds
+over performance on the market-value target — as the reference point. LightGBM's
+entire margin over the naive baseline is **+0.106**, the same order of magnitude.
+The honest reading: the model adds real information beyond the player's current
+price, and the amount it adds is comparable to the quantity §10 identified as
+largely mechanical. It is not a large margin, and it should not be described as
+one.
+
+**A first version of the baseline scored −0.40** by carrying the earlier log
+salary forward unchanged. That is a straw man — MLS compensation inflates, so a
+carried value is systematically low two seasons on — and beating it would have
+proved nothing. It is retained in the results table as
+`salary_at_prediction_date_carried` so the difference between the weak and
+strong forms of "the naive baseline" is visible rather than assumed.
+
+### 16.2 The other two targets
+
+| Target | Bar | Best | Margin | Folds |
+| --- | ---: | ---: | ---: | --- |
+| Track 2 — market value T+2 (R²) | 0.361 | **0.641** | +0.280 | 5/5 ✅ |
+| Any fee-bearing sale T+2 (AUC) | 0.702 | **0.772** | +0.071 | 5/5 ✅ |
+
+Track 2's bar is much weaker than Track 1's — 0.361 against 0.608 — because a
+Transfermarkt valuation is less persistent than a salary. Two seasons on, what a
+player is *worth* has moved considerably more than what he is *paid*, which is
+the asymmetry the dual-track design was built to exploit.
+
+Worth stating plainly: `age_and_performance`, a small ridge with **no monetary
+feature at all**, scores 0.364 on Track 2 — matching the current-valuation
+baseline. Performance and age alone predict future market value about as well as
+today's price does.
+
+### 16.3 Are the intervals calibrated?
+
+Split conformal, calibrated on a held-out training season per fold. The
+guarantee holds under exchangeability and a temporal panel is not exchangeable,
+so the empirical coverage is the result and the nominal level is only the claim
+being tested.
+
+| Track | Nominal | Empirical | Folds on target | Median width | Verdict |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Track 1 | 80% | 79.6% | 5/5 | ×3.2 | **calibrated** |
+| Track 1 | 90% | 90.0% | 5/5 | ×4.5 | **calibrated** |
+| Track 2 | 80% | 76.8% | 4/5 | ×4.6 | **calibrated** |
+| Track 2 | 90% | 88.2% | 4/5 | ×8.6 | **calibrated** |
+
+Width is a multiplicative factor, because the target is logged. **A ×4.5
+interval is calibrated and enormous**: a 90% interval on a $500k player runs
+from roughly $240k to $1.1m. The interval is honest; it is not precise, and a
+scouting report that quotes it should say both.
+
+**The classifier is the exception.** It ranks well and its raw scores are not
+probabilities — Brier skill +0.042 over the base rate, and calibration gaps up
+to 26 percentage points. Isotonic recalibration on a held-out training season
+lifts pooled skill to +0.094 and cuts the maximum gap to 0.158, and because
+isotonic is monotone the ranking and the AUC are unchanged by construction. It
+improves four folds and worsens 2019, the earliest and smallest. **The
+probabilities should be used as an ordering, not as probabilities**, and the
+model card says so.
+
+### 16.4 What the model is actually using (brief §33)
+
+Ablation removes a feature group and re-scores. *Loss* is what the removal costs.
+
+| Group removed | Track 1 loss | Track 2 loss | Classifier loss |
+| --- | ---: | ---: | ---: |
+| `monetary` | **0.265** | 0.089 | 0.003 |
+| `age` | 0.014 | **0.118** | 0.019 |
+| `transfermarkt_presence` | — | 0.014 | **0.047** |
+| everything else | ≤0.004 | ≤0.011 | ≤0.000 |
+
+**The three targets are three different problems.** Track 1 is compensation
+predicting compensation and almost nothing else matters. Track 2 is led by
+**age**, ahead of money — which is the most encouraging result in the phase,
+because age is not a price and a model leaning on it is not simply reading the
+market back to itself. The transfer classifier is led by Transfermarkt presence
+and prior transfer history, which is partly a statement about who gets tracked
+rather than who gets sold, and is flagged as such.
+
+### 16.5 Position-specific models (brief §23)
+
+Threshold fixed in advance at 400 rows. Pooled means one model with position as
+a feature; separate means one model per position.
+
+| Target | Positions tested separately | Separate wins | Positions not tested |
+| --- | --- | --- | --- |
+| Track 1 | CB (528), FB (528), W (479) | 0/5, 0/5, 0/5 | DM 334, ST 330, CM 266, AM 123 |
+| Track 2 | CB (409) | 0/5 | W 392, FB 346, ST 234, DM 219, CM 205, AM 125 |
+| Classifier | CB (552), W (474), FB (435) | 0/5, 1/5, 1/4 | ST 347, DM 285, CM 265, AM 160 |
+
+**The pooled model wins everywhere it was tested**, by 0.03–0.13. Brief §23 asks
+for the comparison to be made empirically and warns against assuming
+position-specific models are better; it was, and they are not. Sharing strength
+across positions beats fitting each one alone at these sample sizes, and
+attacking midfield — 123 to 160 rows depending on target — could not have
+supported a separate model on any reading.
+
+**Goalkeepers remain separate on the §13 rationale, not on sample size.** ASA
+publishes distinct goalkeeper endpoints and the two feature sets are disjoint by
+construction, so pooling a keeper would score him on a scale he does not share.
+That holds at any n, and if the goalkeeper model proves underpowered the honest
+response is to report that rather than to pool.
+
+### 16.6 Multicollinearity (brief §19)
+
+21–22 feature pairs correlate at or above 0.90; 13–37 features carry a variance
+inflation factor at or above 10, depending on target. This does not bias
+predictions and it is not leakage. It destroys the **interpretation** — a
+coefficient with a VIF of 40 is not that feature's effect, and brief §28's
+explainability work has to account for that rather than print a coefficient
+table. Phase 4's collinearity pre-scan meant this arrived as a list rather than
+a surprise.
+
+### 16.7 A dependence that is reported, not removed
+
+A player appears in several seasons, so the same player can be in a training
+fold and a test fold in different years. That is temporally legitimate — it is
+predicting his future from his past — but it makes fold errors correlated within
+a player, so a fold's standard error is optimistic. The share of each test fold
+already seen in training is reported per fold in `model_results.json`. The
+alternative, dropping repeat players, would discard the repeated-measures
+structure that makes the panel a panel.
+
+---
+
 ## Reproduction
 
 ```
@@ -858,5 +1012,8 @@ python -m src.features.salary_contamination
 python -m src.features.target_power           # BEFORE the threshold is chosen
 python -m src.features.build_model_frame
 python -m src.features.registry
+python -m src.models.train                    # baselines first, then models
+python -m src.models.diagnostics              # collinearity, ablation, positions
+python -m src.models.report                   # -> reports/model_performance.md
 pytest
 ```

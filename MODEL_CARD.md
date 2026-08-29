@@ -97,12 +97,50 @@ failure is an acceptable outcome.
 
 ---
 
-## Performance
+## Performance — measured, out-of-sample
 
-*Pending — Phase 5.* No performance figure will appear here until it has been
-produced by a rolling-origin backtest on held-out seasons. Fold-level results
-will be reported individually, never only as a mean: Track 2 has too few folds
-for a mean to convey anything.
+Expanding-window rolling-origin validation, five scored folds (2019–2023).
+Hyperparameters chosen inside each training fold. Full per-fold tables in
+`reports/model_performance.md`.
+
+| Target | Naive bar | Best model | Margin | Beats bar |
+| --- | ---: | ---: | ---: | --- |
+| Compensation at T+2 (R²) | 0.608 | **0.714** LightGBM | +0.106 | 5/5 folds |
+| Market value at T+2 (R²) | 0.361 | **0.641** LightGBM | +0.280 | 5/5 folds |
+| Any fee-bearing sale, 2 years (AUC) | 0.702 | **0.772** LightGBM | +0.071 | 5/5 folds |
+
+**Regularised linear models do not clear the Track 1 bar** — ridge 0.601 and
+elastic net 0.604 against a bar of 0.608, beating it in 2 of 5 folds. On that
+target an 85-feature linear model is worth about what one variable is worth,
+which is what DISCOVERY §8.2 predicted from compensation's mechanical
+persistence.
+
+**Prediction intervals are calibrated and wide.** Split conformal: Track 1
+covers 79.6% at a nominal 80% and 90.0% at 90%; Track 2 covers 76.8% and 88.2%.
+A calibrated 90% interval on Track 1 spans a factor of **4.5** — for a $500k
+player, roughly $240k to $1.1m. Honest, and not precise. Say both.
+
+**The classifier's probabilities are not calibrated.** AUC 0.772 means the
+ordering is good; Brier skill of +0.042 over the base rate and calibration gaps
+to 26pp mean the numbers attached to that ordering are not probabilities.
+Isotonic recalibration halves the gap and leaves the ranking untouched. **Use it
+to rank a shortlist, not to quote a percentage.**
+
+### Historical performance detail
+
+Fold-level results are reported individually in `reports/model_performance.md`,
+never only as a mean, with label coverage in the same row as every metric.
+
+**No target shows a material fold trend.** The largest implied movement across
+the panel is 0.043 of R², below the threshold at which a slope is worth the
+word, so no claim is made that the model is improving or degrading over time.
+Track 2's apparent movement additionally reverses sign once folds are matched on
+label coverage, which is a second reason not to read it.
+
+**A dependence that is reported rather than removed:** a player appears in
+several seasons, so a test fold contains players the training folds have seen in
+earlier years. That is the prediction being made, not a leak, but it correlates
+errors within a player and makes each fold's standard error optimistic.
 
 ---
 
