@@ -287,10 +287,10 @@ def run_target(cfg: Config, frame: pd.DataFrame, target: str,
                goalkeepers: str = "exclude") -> dict:
     """Rolling-origin evaluation of every model and baseline for one target."""
     seed = int(cfg.require("project", "random_seed"))
+    # `design.build` attaches `frame_view` -- the source rows in the same order
+    # as the matrix -- because the baselines need monetary columns the design
+    # deliberately dropped.
     d = design.build(frame, target, goalkeepers=goalkeepers)
-    # The baselines need columns the design deliberately dropped, so they get a
-    # view of the source rows in the same order as the design matrix.
-    d.frame_view = _aligned_view(frame, d, target, goalkeepers)
 
     folds = validation.rolling_origin(d.seasons.tolist())
     if not folds:
@@ -359,21 +359,6 @@ def run_target(cfg: Config, frame: pd.DataFrame, target: str,
     best_preds = per_model.get(result["summary"]["best_model"] or "", {})
     result["uncertainty"] = run_uncertainty(d, folds, seed, y_true, best_preds)
     return result
-
-
-def _aligned_view(frame: pd.DataFrame, d: design.Design, target: str,
-                  goalkeepers: str) -> pd.DataFrame:
-    """The source rows behind the design matrix, in the same order."""
-    horizon = d.horizon
-    rows = frame[frame["in_population"]
-                 & frame[f"horizon_reached_t{horizon}"].astype(bool)
-                 & frame[target].notna()].copy()
-    is_gk = rows["is_goalkeeper"].astype(bool)
-    if goalkeepers == "exclude":
-        rows = rows[~is_gk]
-    elif goalkeepers == "only":
-        rows = rows[is_gk]
-    return rows.reset_index(drop=True)
 
 
 def _summarise(task: str, tables: dict[str, pd.DataFrame], primary: str) -> dict:

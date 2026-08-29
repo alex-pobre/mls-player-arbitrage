@@ -289,7 +289,6 @@ def position_models(cfg: Config, frame: pd.DataFrame, target: str,
     win, and the point is to show that rather than assume it.
     """
     d = design.build(frame, target, goalkeepers="exclude")
-    d.frame_view = _view(frame, d, target)
     folds = validation.rolling_origin(d.seasons.tolist())
     key = "r2" if d.task == "regression" else "auc"
     seasons = d.seasons.to_numpy()
@@ -373,7 +372,6 @@ def position_models(cfg: Config, frame: pd.DataFrame, target: str,
 def run(cfg: Config, frame: pd.DataFrame, target: str) -> dict:
     seed = int(cfg.require("project", "random_seed"))
     d = design.build(frame, target, goalkeepers="exclude")
-    d.frame_view = _view(frame, d, target)
     folds = validation.rolling_origin(d.seasons.tolist())
 
     numeric = [c for c in d.numeric if c in d.X.columns]
@@ -389,13 +387,6 @@ def run(cfg: Config, frame: pd.DataFrame, target: str) -> dict:
         "ablation": ablation(d, folds, seed),
         "position_models": position_models(cfg, frame, target, seed),
     }
-
-
-def _view(frame: pd.DataFrame, d: design.Design, target: str) -> pd.DataFrame:
-    rows = frame[frame["in_population"]
-                 & frame[f"horizon_reached_t{d.horizon}"].astype(bool)
-                 & frame[target].notna()]
-    return rows[~rows["is_goalkeeper"].astype(bool)].reset_index(drop=True)
 
 
 def main() -> None:

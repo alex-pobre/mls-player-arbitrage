@@ -117,9 +117,14 @@ class Design:
     numeric: list[str] = field(default_factory=list)
     categorical: list[str] = field(default_factory=list)
     excluded: dict[str, str] = field(default_factory=dict)
-    # The source rows behind `X`, in the same order. Set by the caller, because
-    # the baselines need monetary columns the design deliberately dropped and
-    # re-deriving the row selection in two places is how they drift apart.
+    # The source rows behind `X`, in the same order. The baselines need monetary
+    # columns the design deliberately dropped, so they read them from here.
+    #
+    # Set by `build` rather than by the caller. It was the caller's job until
+    # Phase 6 built a second consumer, forgot, and got a naive baseline fitted
+    # on a column of NaN -- which is precisely the drift the arrangement was
+    # meant to prevent. One row selection, computed once, attached to the object
+    # it describes.
     frame_view: pd.DataFrame | None = None
 
     def __len__(self) -> int:
@@ -149,6 +154,25 @@ def eligible_columns(frame: pd.DataFrame) -> tuple[list[str], dict[str, str]]:
     return kept, dropped
 
 
+def selected_rows(frame: pd.DataFrame, target: str, horizon: int,
+                  goalkeepers: str) -> pd.DataFrame:
+    """The rows a design is fitted on: in population, horizon arrived, label present.
+
+    One definition, used by :func:`build` and available to anything that needs
+    the source rows behind a design matrix. Two copies of this selection is how
+    a baseline ends up scored on a different set of rows from the model it is
+    the bar for.
+    """
+    rows = frame[frame["in_population"].astype(bool)
+                 & frame[f"horizon_reached_t{horizon}"].astype(bool)
+                 & frame[target].notna()].copy()
+    is_gk = rows["is_goalkeeper"].astype(bool)
+    if goalkeepers == "exclude":
+        return rows[~is_gk]
+    if goalkeepers == "only":
+        return rows[is_gk]
+    return rows
+
 def build(frame: pd.DataFrame, target: str, *,
           goalkeepers: str = "exclude") -> Design:
     """Assemble the modelling problem for one target.
@@ -163,15 +187,7 @@ def build(frame: pd.DataFrame, target: str, *,
     task = ("classification" if frame[target].dropna().isin([True, False]).all()
             else "regression")
 
-    rows = frame[frame["in_population"]
-                 & frame[f"horizon_reached_t{horizon}"].astype(bool)
-                 & frame[target].notna()].copy()
-
-    is_gk = rows["is_goalkeeper"].astype(bool)
-    if goalkeepers == "exclude":
-        rows = rows[~is_gk]
-    elif goalkeepers == "only":
-        rows = rows[is_gk]
+    rows = selected_rows(frame, target, horizon, goalkeepers)
 
     kept, dropped = eligible_columns(frame)
     categorical = [c for c in CATEGORICAL if c in kept]
@@ -223,6 +239,7 @@ def build(frame: pd.DataFrame, target: str, *,
         y = pd.to_numeric(y, errors="coerce")
 
     design = Design(
+        frame_view=rows.reset_index(drop=True),
         X=X.reset_index(drop=True),
         y=y.reset_index(drop=True),
         seasons=rows["season"].reset_index(drop=True),
@@ -277,6 +294,29 @@ def _duplicate_columns(rows: pd.DataFrame, numeric: list[str]) -> dict[str, str]
                 f"arbitrary")
     return dropped
 
+
+def prediction_matrix(d: Design, rows: pd.DataFrame) -> pd.DataFrame:
+    """The design's columns, coerced the design's way, for rows it did not select.
+
+    :func:`build` selects only rows whose label exists, which is right for
+    fitting and wrong for predicting: a club at the prediction date ranks
+    everyone it can see, and an outcome two years away is not a property it can
+    filter on. Restricting the ranked population to labelled rows would condition
+    it on Transfermarkt coverage, which §10.3 established is informative — the
+    population would be selected on something correlated with the outcome being
+    measured.
+
+    So the fitting population and the prediction population are different, and
+    this exists so they are still prepared identically. The coercion is here
+    rather than duplicated at the call site because a float64 in one place and a
+    nullable Int64 in the other is a silent misalignment.
+    """
+    X = rows[d.numeric + d.categorical].copy()
+    for c in d.numeric:
+        X[c] = pd.to_numeric(X[c], errors="coerce").astype("float64")
+    for c in d.categorical:
+        X[c] = X[c].astype("object").where(X[c].notna(), None)
+    return X.reset_index(drop=True)
 
 def missingness_indicators(X: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     """One indicator per column that is ever missing.
