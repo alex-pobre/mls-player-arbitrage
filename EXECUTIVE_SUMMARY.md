@@ -2,10 +2,32 @@
 
 **MLS Player Arbitrage — executive summary**
 
-> **Status: Phase 3 of 7.** Sections 1–4 and 11–13 are complete and every figure
-> in them is reproducible from committed code. Sections 5–10 are marked
-> *Pending* and stay empty until the modelling phases have run. Nothing here is
-> illustrative, and no result appears before the pipeline has produced it.
+> **Status: Phase 6c of 7 complete.** Every figure here is reproducible from
+> committed code and out-of-sample. Nothing is illustrative, and no result
+> appears before the pipeline has produced it.
+
+---
+
+## 0. The result in one paragraph
+
+This project set out to find undervalued MLS players. **Its most defensible
+output is a measurement of what it could and could not have found.** The
+apparatus is sound — point-in-time panel, audited leakage boundary,
+rolling-origin validation, gate conditions pre-registered before each phase,
+calibrated intervals, a backtest against every naive alternative the brief
+names — and against random selection the model's shortlist wins decisively
+(**+0.917** median log market-value growth against **−0.098**, *p* = 0.001).
+Against the alternative that matters, picking the cheapest available players, it
+returns **+0.917 to +0.876** — and a power calculation shows that comparison
+could never have settled the question. **An edge smaller than 0.54 log points, a
+72% difference in end-of-window value, would not have been distinguishable from
+zero at 80% power; the observed edge is thirteen times below that floor.**
+
+So the conclusion is not that no undervaluation signal exists. It is that **this
+design could not have detected one of useful size, while having ample power for a
+large one** — it bounds the effect from above and not from below. That is a
+weaker claim than the project set out to make, it is the true one, and every
+section below is written to it.
 
 ---
 

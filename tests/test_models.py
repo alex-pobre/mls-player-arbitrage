@@ -522,6 +522,30 @@ class TestGeneratedDocumentsCarryNoStringifiedVerdict:
             "survived in the first place")
         assert result.evidence["findings"][0]["path"] == "$.trend_survives"
 
+    def test_dq_022_blocks_on_a_bare_nan_token(self) -> None:
+        """Confirming the Phase 6 gate response's question directly.
+
+        A bare `NaN` is valid to Python's json.loads and invalid JSON. It parses
+        in a JavaScript context too -- `JSON.parse` rejects it, but a document
+        pasted into a script tag or read by a permissive parser does not -- so a
+        non-finite float could reach a dashboard as a value nothing flagged.
+        DQ-022 must fail the pipeline on it, not merely on stringified verdicts.
+        """
+        root = Path(tempfile.mkdtemp())
+        (root / "results.json").write_text(
+            json.dumps({"coverage": float("nan")}, allow_nan=True),
+            encoding="utf-8")
+        cfg_ = Config(raw={"paths": {"reports": str(root), "processed": str(root),
+                                     "interim": str(root)}},
+                      source_path=Path("test"))
+        rep = quality.QualityReport(cfg_)
+        quality.check_serialised_verdicts(cfg_, rep)
+        result = next(r for r in rep.results if r.id == "DQ-022")
+
+        assert result.status == quality.FAIL and result.blocking
+        assert any(f["value"] == "NaN" for f in result.evidence["findings"]), (
+            "the bare token must be named in the evidence, not just counted")
+
     def test_dq_022_passes_on_a_clean_document(self) -> None:
         rep = _quality_report_over({"phase5_results.json":
                                     {"trend_survives": False, "note": "0/5"}})

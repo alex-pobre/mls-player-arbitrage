@@ -2,11 +2,53 @@
 
 **A recruitment decision-support system for Major League Soccer.**
 
-> **Status: Phase 6 of 7 complete.** Data foundation built and validated, the
+> **Status: Phase 6c of 7 complete.** Data foundation built and validated, the
 > point-in-time panel assembled and audited, features and targets built on top
-> of it, models fitted and temporally validated, and the recruitment signal
-> backtested against the alternatives it has to beat. Every number below the
-> fold is out-of-sample — see [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
+> of it, models fitted and temporally validated, the recruitment signal
+> backtested against the alternatives it has to beat, and the evaluation's own
+> statistical power measured. Every number below the fold is out-of-sample — see
+> [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
+
+---
+
+## The result, stated precisely
+
+This project set out to find undervalued MLS players. Its most defensible output
+is a measurement of what it could and could not have found.
+
+**The apparatus works.** A point-in-time panel with an audited leakage boundary,
+rolling-origin validation, pre-registered gate conditions written before each
+phase ran, calibrated prediction intervals, and a portfolio backtest against
+every naive alternative the brief names. Against random selection the model's
+twenty-player shortlist returns **+0.917** median log market-value growth to
+**−0.098** — a large, unambiguous margin at *p* = 0.001.
+
+**And the apparatus can measure its own limits, which is the finding.** Against
+the alternative that actually matters — simply picking the cheapest available
+players — the model returns **+0.917 to +0.876**, and a power calculation says
+that comparison could never have settled the question:
+
+> Given five seasons and twenty-player portfolios, **an edge smaller than 0.54
+> log points of market-value growth — a 72% difference in end-of-window value —
+> would not have been distinguishable from zero** at 80% power. The observed edge
+> is **+0.04**, thirteen times below that floor.
+
+**So the negative result is not "no undervaluation signal exists."** It is that
+*this design could not have detected a signal of useful size, while having ample
+power for a large one.* The evaluation bounds the effect from above and not from
+below, and every conclusion in this repository is written to that standard.
+
+Three further findings survive at that level of precision:
+
+- **Ranking on current performance destroys value.** Every performance-ranked
+  baseline is negative; ranking on current market value returns **−0.533** with
+  76% of the portfolio falling. This effect is far above the detection floor.
+- **Salary carries information a third-party valuation does not.** The
+  compensation residual predicts forward outcomes; the market-value residual
+  fails on every one.
+- **The change-based signals are blind to 22% of the population** — players in
+  their first MLS season — and that group appreciates where the rest declines
+  and breaks out at nearly twice the rate.
 
 ---
 
@@ -204,15 +246,10 @@ family, and ranks a twenty-player portfolio at **−0.141** median log growth,
 worse than random. Details in [PHASE6B_REVIEW.md](PHASE6B_REVIEW.md) and
 METHODOLOGY §19–20, labelled post-hoc throughout.
 
-**And a power calculation says how much of that is a limit of the evaluation
-rather than of the signal.** Given five seasons and twenty-player portfolios, an
-edge smaller than **0.54 log points** of market-value growth — a 72% difference
-in end-of-window value — would not have been distinguishable from zero at 80%
-power. The observed edge over picking the cheapest players is +0.04, thirteen
-times below that floor. **This project can rule out a large edge and cannot rule
-out a useful one**, which is a weaker claim than "no edge" and is the true one.
-The design is not powerless: it separates the model from random selection at
-p = 0.001.
+**The detection floor above is what that comparison is worth.** The +0.041 gap
+between the model and the cheapest-players rule sits thirteen times below the
+smallest difference this design could have resolved, so it is not evidence of a
+small edge — it is the absence of evidence either way.
 
 One further gap, in the same spirit: the change-based signals cannot score a
 player in his **first MLS season** — 22% of the population, and the part of it

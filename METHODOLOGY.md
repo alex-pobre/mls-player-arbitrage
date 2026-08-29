@@ -1695,14 +1695,19 @@ constraint is signal, not target specification).
 
 | Unavailable source | What it would most plausibly move | Why, specifically |
 | --- | --- | --- |
+| **A player's record before he arrives in MLS** — performance in his previous league, and enough of it to compute a trajectory | **`age_curve_deviation` on the first-season population**, and it would give the two change-based signals that population at all | *Promoted to the top of this table after Phase 6c.* This is no longer a general wish for more features: there is a **specific population** — the 22% of player-seasons in a first MLS season, which appreciates where the rest declines (+0.101 against −0.148) and breaks out at 28% against 16% — and a **specific signal** that is roughly **three times larger** on it (+0.0674 against +0.0231 on market-value growth, direction correct in every fold). That estimate rests on two scoreable folds and cannot be tested at this panel size, which is precisely why more of this data, rather than more of any other, is what would settle it. See §21.3 |
 | **Defensive and progressive counting stats** — tackles, interceptions, progressive carries and passes, pressures | `age_curve_deviation` and `trajectory_signal`, most of all for defenders | ASA's `goals added` is the only broad measure here, and §4.7 already showed the score orders centre-backs *better* than wingers (0.62 vs 0.46) on a feature set with almost no defensive counting. The ageing curve is fitted on `ga_total_p90`, so for a centre-back it is a curve through a thin proxy. This is the single largest gap and the one most likely to make trajectory work, because production deltas for a defender are currently near-noise |
 | **Contract history** — signing date, length, option years, expiry | The growth target and `comp_residual`, decisively | A salary jumps when a contract is renegotiated, not when performance changes, and the T+2 horizon straddles a typical MLS contract cycle. Contract year would explain a large share of the compensation growth that the model is currently attributing to player characteristics — it might *shrink* the +0.285 margin, and that would be the correct answer rather than a worse one. It is also the most direct route to separating "underpaid" from "recently signed" |
 | **Roster designations** — DP, U22, TAM, homegrown, international slot | `comp_residual`'s direction, and the age confound behind it | Phase 6 found overpaid players appreciate, and Phase 6b's age control explains most of it. A DP flag and a U22 flag would explain much of the rest directly: a U22 player is *structurally* paid below his performance and *structurally* likely to be sold. §6 derives proxies for two of these and labels them `_estimated`; the real designations would turn a confound into a feature |
 | **Injury and availability data** | `playing_time_growth`, which is currently uninterpretable | Minutes fall for two unrelated reasons — a club's judgement and a hamstring — and this data cannot tell them apart. That is the most likely reason the signal is null: it is a mixture of the most informative variable available and pure noise, in unknown proportion. Separating them is a prerequisite for the signal, not an improvement to it |
 | **Transfer fees paid, for incoming players** | The backtest, and every ROI claim currently forbidden | Brief §29's prohibition binds only because acquisition cost is unobserved. With it, "simulated value creation" becomes an actual return and the budget constraint becomes real rather than a compensation stand-in |
 
-**The ranking is deliberate.** Counting stats first because they would improve the
-one signal that worked and the one that is closest to working. Contract history
+**The ranking is deliberate.** Pre-MLS history first, because Phase 6c turned a
+general "more features would help" into a named population, a named signal and a
+measured effect size that only more of *that* data can confirm or kill — which is
+a better-specified request than anything else on this list. Counting stats second
+because they would improve the one signal that worked and the one that is closest
+to working. Contract history
 second because it is the most likely to *reduce* a headline number, and a project
 whose data wishlist is ordered by how much each item would flatter it is not a
 wishlist. Injury data is placed where it is because it does not add a signal — it
@@ -1768,7 +1773,7 @@ independent players and they are not — the same players recur across seasons a
 the two portfolios overlap — so it is an **optimistic bound**, reported as one
 rather than averaged with the honest figure.
 
-### 21.2 The fit-increment arm, and a critique of §17.1 it surfaces
+### 21.2 The fit-increment arm
 
 The nested tests are better powered relative to their effects — floors of 0.006
 to 0.035 against increments up to +0.063 — and not uniformly. Selected:
@@ -1781,18 +1786,9 @@ to 0.035 against increments up to +0.063 — and not uniformly. Selected:
 | `comp_model_margin` | market-value growth | +0.0233 | 0.0254 | no |
 | `comp_residual` | market-value growth | +0.0105 | 0.0293 | **no** |
 
-**§17.1's materiality line of 0.01 sits below the detection floor for 12 of 16
-comparisons.** The pre-registered rule is a *sign* test — a positive mean and
-four of five folds positive — not a magnitude test, so it can and does award PASS
-to effects this design could not distinguish from zero. `comp_residual` on
-market-value growth is the clearest case: a PASS in §17.1, and an effect a third
-the size of its own floor.
-
-That is a criticism of a criterion this project wrote and committed before seeing
-any result, and only a power calculation surfaces it. It does not invalidate the
-Phase 6 verdicts — they were applied as written, which is the point of writing
-them first — but any future pre-registration in this project should pair a
-fold-count rule with a magnitude floor computed from the design.
+Three of these PASS verdicts describe effects below their own detection floor.
+That has its own section — **§22** — because it is the most useful thing the
+power calculation found and a reader should be able to locate it.
 
 ### 21.3 Part 2 — the first-season coverage gap
 
@@ -1851,6 +1847,75 @@ appreciates. Their Phase 6b null verdicts apply to the covered population
 specifically. Closing this needs data the project does not have — a player's
 record before he arrives in MLS — which is the same conclusion §20.6 reaches from
 the other direction.
+
+---
+
+## 22. What the pre-registration cost, and why that is the evidence it was real
+
+A named section, because it is the single most useful thing Phase 6c found and
+because a finding that criticises the project's own method is exactly the kind
+that gets left as an observation inside a subsection nobody reaches.
+
+### 22.1 The finding
+
+**§17.1's materiality threshold of 0.01 sits below the detection floor for 12 of
+the 16 nested comparisons it governs.** Three comparisons that the criterion
+awarded **PASS** describe effects this design could not have distinguished from
+zero:
+
+| Signal | Outcome | Observed | Detection floor | §17.1 verdict |
+| --- | --- | ---: | ---: | :---: |
+| `comp_residual` | market-value growth | +0.0105 | 0.0293 | **PASS** |
+| `comp_model_margin` | market-value growth | +0.0233 | 0.0254 | **PASS** |
+| `mv_residual` | breakout | +0.0057 | 0.0065 | **PASS** |
+
+### 22.2 Why it happened: a sign test where a magnitude test was needed
+
+§17.1's rule is *"mean increment > 0 and positive in at least 4 of 5 folds"*.
+That is a **sign test**. It asks whether an effect points consistently in one
+direction and it never asks whether the effect is larger than the noise the
+design carries. A small, genuinely consistent effect and a small effect that is
+consistent by chance across five folds produce the same verdict, and with five
+folds the second is not a remote possibility — five coin flips land the same way
+often enough to matter.
+
+The materiality line of 0.01 was meant to catch exactly this and could not,
+because it was chosen as *a quantity a reader would care about* rather than
+computed from the design's resolving power. Those are different numbers, and on
+this panel the second is two to three times the first.
+
+### 22.3 What was not done about it
+
+**Nothing retroactive.** §17.1 stands exactly as written and the Phase 6 verdicts
+stand as awarded. Rewriting a criterion after seeing which results it admits is
+the failure mode this project's entire phase-gate structure exists to prevent,
+and doing it here — where the rewrite would *tighten* the standard and make the
+project look more rigorous — would be the most tempting version of it.
+
+What was done instead: the floor is reported beside every increment, so a reader
+can see which PASSes are load-bearing and which are not, and the report marks
+each one **above its floor** or **not**.
+
+### 22.4 The lesson, stated as one
+
+**A pre-registered threshold should be a magnitude floor computed from the
+design, not only a sign rule with a materiality figure attached to it.** The
+power calculation that produces that floor needs no outcome data — it needs the
+fold count, the unit of analysis and an estimate of the variance, all of which
+were available before Phase 5 ran. It could have been done first, and in any
+future work it should be.
+
+### 22.5 Why this is evidence the pre-registration was real
+
+A pre-registration that never binds is decoration. The §17.1 rule bound in Phase
+5 — two of three model families failed the compensation bar and were reported
+failing it. It bound in Phase 6 — the consequence for Track 1 was fixed before
+the result was visible. And now it has bound against the project's own interest,
+by admitting three verdicts that a better criterion would have withheld, with
+that admission published rather than quietly corrected.
+
+A project that only ever discovers its criteria were exactly right has not tested
+them.
 
 ---
 
