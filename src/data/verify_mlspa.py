@@ -35,6 +35,7 @@ import requests
 
 from src.utils.config import Config, load_config
 from src.utils.logging import get_logger
+from src.utils import jsonio
 from src.utils.naming import normalize_name
 
 log = get_logger(__name__)
@@ -246,8 +247,8 @@ def run(cfg: Config) -> list[dict]:
     (reports / "mlspa_verification.md").write_text(
         render_report(results, generated_at), encoding="utf-8")
     (reports / "mlspa_verification.json").write_text(
-        json.dumps({"generated_at": generated_at, "results": results},
-                   indent=2, default=str), encoding="utf-8")
+        jsonio.dumps({"generated_at": generated_at, "results": results},
+                   ), encoding="utf-8")
     log.info("wrote %s", reports / "mlspa_verification.md")
     return results
 

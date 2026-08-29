@@ -42,6 +42,7 @@ import pandas as pd
 
 from src.utils.config import Config, load_config
 from src.utils.logging import get_logger
+from src.utils import jsonio
 from src.utils.naming import name_similarity, normalize_name
 
 log = get_logger(__name__)
@@ -559,7 +560,7 @@ def run(cfg: Config) -> dict:
     (reports / "survivorship_analysis.md").write_text(
         render_report(cfg, results), encoding="utf-8")
     (reports / "survivorship_analysis.json").write_text(
-        json.dumps(results, indent=2, default=str), encoding="utf-8")
+        jsonio.dumps(results), encoding="utf-8")
     log.info("wrote %s", reports / "survivorship_analysis.md")
     return results
 

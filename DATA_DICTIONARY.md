@@ -2,7 +2,7 @@
 
 **Generated** by `python -m src.features.registry` from the declarations in `src/features/registry.py`. Do not edit by hand — edit the registry, which is also what the leakage audit is rendered from, so the two cannot disagree.
 
-Generated: 2026-08-29T02:17:47+00:00
+Generated: 2026-08-29T02:55:59+00:00
 
 Two tables, both audited here and both guarded: a column in either with no declaration fails the build.
 

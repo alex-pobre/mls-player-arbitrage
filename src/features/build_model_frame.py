@@ -45,6 +45,7 @@ import pandas as pd
 
 from src.features import performance, targets, trajectory
 from src.utils.config import Config, load_config
+from src.utils import jsonio
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -164,7 +165,7 @@ def build(cfg: Config) -> tuple[pd.DataFrame, dict]:
     out = processed / OUTPUT
     frame.to_parquet(out, index=False)
     (processed / SUMMARY).write_text(
-        json.dumps(summary, indent=2, default=str), encoding="utf-8")
+        jsonio.dumps(summary), encoding="utf-8")
     log.info("wrote %s (%d rows, %d columns: %d carried, %d features, %d targets)",
              out, len(frame), frame.shape[1], len(CARRIED),
              len(feature_columns), len(target_columns))

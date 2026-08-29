@@ -30,6 +30,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.utils.config import Config, load_config
+from src.utils import jsonio
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -395,7 +396,7 @@ def build(cfg: Config) -> dict:
         "transfermarkt": build_transfermarkt(cfg, out_dir),
     }
     (out_dir / "_build_summary.json").write_text(
-        json.dumps(summary, indent=2, default=str), encoding="utf-8"
+        jsonio.dumps(summary), encoding="utf-8"
     )
     return summary
 

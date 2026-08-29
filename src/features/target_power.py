@@ -46,6 +46,7 @@ import pandas as pd
 
 from src.features.pit import annotate_transfers
 from src.utils.config import Config, load_config
+from src.utils import jsonio
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -394,7 +395,7 @@ def main() -> None:
     reports = cfg.path("reports")
     (reports / "transfer_target_power.md").write_text(render(cfg, res), encoding="utf-8")
     (reports / "transfer_target_power.json").write_text(
-        json.dumps(res, indent=2, default=str), encoding="utf-8")
+        jsonio.dumps(res), encoding="utf-8")
 
     for hz, per_threshold in res.get("by_horizon", {}).items():
         for r in per_threshold.values():

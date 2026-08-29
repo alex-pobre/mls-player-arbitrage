@@ -56,6 +56,7 @@ import pandas as pd
 from src.data.identity import ACCEPTED_AUTO, build_identity_map
 from src.utils.config import Config, load_config
 from src.utils.logging import get_logger
+from src.utils import jsonio
 from src.utils.naming import (
     name_similarity,
     normalize_name,
@@ -578,7 +579,7 @@ def main() -> None:
     reports = cfg.path("reports")
     (reports / "identity_review.md").write_text(render(cfg, res), encoding="utf-8")
     (reports / "identity_review.json").write_text(
-        json.dumps(res, indent=2, default=str), encoding="utf-8")
+        jsonio.dumps(res), encoding="utf-8")
 
     for method, m in sorted(res["by_method"].items(),
                             key=lambda kv: -(kv[1]["error_rate"] or 0)):

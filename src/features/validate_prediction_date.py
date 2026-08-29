@@ -39,6 +39,7 @@ from src.features.pit import (
     WindowCalendar, annotate_transfers, classify_against_date, prediction_date,
 )
 from src.utils.config import Config, load_config
+from src.utils import jsonio
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -385,7 +386,7 @@ def run(cfg: Config) -> dict:
     reports = cfg.path("reports")
     (reports / "prediction_date_validation.md").write_text(render(cfg, res), encoding="utf-8")
     (reports / "prediction_date_validation.json").write_text(
-        json.dumps(res, indent=2, default=str), encoding="utf-8")
+        jsonio.dumps(res), encoding="utf-8")
     log.info("report written: %s", reports / "prediction_date_validation.md")
 
     failures = [r for r in res["mlspa"] if not r["holds"]]

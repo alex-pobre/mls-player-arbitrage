@@ -37,6 +37,7 @@ import pandas as pd
 
 from src.models import baselines, design, uncertainty, validation, zoo
 from src.utils.config import Config, load_config
+from src.utils import jsonio
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -436,7 +437,7 @@ def main() -> None:
         results["by_target"][target] = run_target(cfg, frame, target, a.goalkeepers)
 
     out = cfg.path("reports") / "model_results.json"
-    out.write_text(json.dumps(results, indent=2, default=str), encoding="utf-8")
+    out.write_text(jsonio.dumps(results), encoding="utf-8")
     log.info("wrote %s", out)
 
     for target, res in results["by_target"].items():

@@ -35,6 +35,7 @@ from src.utils.config import (
     load_config,
     project_root,
 )
+from src.utils import jsonio
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -1224,11 +1225,11 @@ def run(cfg: Config) -> dict:
     (root / LEAKAGE_AUDIT).write_text(
         render_leakage_audit(cfg, coverage), encoding="utf-8")
     (cfg.path("reports") / "feature_registry.json").write_text(
-        json.dumps({"coverage": coverage,
+        jsonio.dumps({"coverage": coverage,
                     "entries": [asdict(e) for e in ALL_ENTRIES],
                     "banned": [{"field": n, "source": s, "reason": w}
                                for n, s, w in BANNED]},
-                   indent=2, default=str), encoding="utf-8")
+                   ), encoding="utf-8")
 
     log.info("wrote %s and %s (%d entries; %s)",
              DATA_DICTIONARY, LEAKAGE_AUDIT, coverage["registry_entries"],

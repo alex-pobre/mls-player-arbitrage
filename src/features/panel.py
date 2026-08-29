@@ -56,6 +56,7 @@ from src.features.pit import (
     annotate_transfers, asof_join, classify_against_date, prediction_date,
 )
 from src.utils.config import Config, load_config
+from src.utils import jsonio
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -365,7 +366,7 @@ def build(cfg: Config) -> tuple[pd.DataFrame, dict]:
     out = processed / "prediction_points.parquet"
     panel.to_parquet(out, index=False)
     (processed / "_panel_summary.json").write_text(
-        json.dumps(summary, indent=2, default=str), encoding="utf-8")
+        jsonio.dumps(summary), encoding="utf-8")
     log.info("wrote %s (%d rows, %d columns)", out, len(panel), panel.shape[1])
     return panel, summary
 

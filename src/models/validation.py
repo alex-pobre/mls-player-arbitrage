@@ -64,6 +64,12 @@ MIN_TRAIN_SEASONS = 4
 # unreliable rather than quietly averaged in.
 MIN_TEST_ROWS = 50
 
+# Total metric movement across the scored folds below which a "trend" is not
+# worth the word. Set at 0.05 -- five points of R2 or AUC across the whole
+# panel -- because a slope that survives a robustness check and moves nothing
+# is still not a finding.
+MATERIAL_TREND = 0.05
+
 
 @dataclass(frozen=True)
 class Fold:
@@ -244,7 +250,20 @@ def coverage_matched_comparison(
         "by_fold": rows,
         "trend_full": full_trend,
         "trend_coverage_matched": matched_trend,
-        "trend_survives": (
+        "trend_span_seasons": len(scored) - 1,
+        # Total movement implied over the panel, which is what a reader would
+        # actually notice. A slope of 0.004 per season across five folds is 1.7
+        # points of R2 -- present, and not a trend anybody should describe.
+        "implied_change_full": (round(full_trend * (len(scored) - 1), 4)
+                                if full_trend is not None else None),
+        "trend_is_material": bool(
+            full_trend is not None
+            and abs(full_trend * (len(scored) - 1)) >= MATERIAL_TREND),
+        # bool() is not decoration. `np.sign(...) == np.sign(...)` yields a
+        # numpy bool, `and` propagates it, and `json.dumps(default=str)` turns
+        # that into the STRING "False" -- which is truthy, so a failed check
+        # rendered in the report as a passed one. Found in review.
+        "trend_survives": bool(
             full_trend is not None and matched_trend is not None
             and np.sign(full_trend) == np.sign(matched_trend)
             and abs(matched_trend) >= 0.5 * abs(full_trend)

@@ -28,6 +28,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.utils.config import Config, load_config
+from src.utils import jsonio
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -651,13 +652,13 @@ def run(cfg: Config) -> QualityReport:
     reports = cfg.path("reports")
     (reports / "data_quality.md").write_text(render_markdown(cfg, rep), encoding="utf-8")
     (reports / "data_quality.json").write_text(
-        json.dumps(
+        jsonio.dumps(
             {"generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
              "as_of_date": str(cfg.as_of_date),
              "overlay_enabled": cfg.overlay_enabled,
              "checks": [asdict(r) for r in rep.results],
              "metrics": rep.metrics},
-            indent=2, default=str),
+            ),
         encoding="utf-8",
     )
     log.info("report written: %s", reports / "data_quality.md")
