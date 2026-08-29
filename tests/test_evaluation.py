@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.evaluation import oos
+from src.evaluation import backtest, oos, opportunity, robustness, undervaluation
 from src.models import design, diagnostics
 from src.utils.config import load_config
 
@@ -167,9 +167,22 @@ class TestBuiltPanel:
     def _panel() -> pd.DataFrame:
         return pd.read_parquet(PANEL)
 
-    def test_every_row_is_from_a_scored_test_season(self) -> None:
+    def test_the_scored_folds_are_exactly_the_ones_phase_5_reported(self) -> None:
+        """The panel extends earlier than the scored folds on purpose -- those
+        rows carry signals for the nested comparison to fit on and are never
+        scored. If `scored_fold` ever drifted from Phase 5's folds, Phase 6
+        would be reporting metrics on a different history."""
         panel = self._panel()
-        assert set(panel["season"].unique()) == {2019, 2020, 2021, 2022, 2023}
+        scored = set(panel.loc[panel["scored_fold"].astype(bool), "season"])
+        assert scored == {2019, 2020, 2021, 2022, 2023}
+
+    def test_the_signal_only_seasons_exist_and_are_excluded_from_scoring(self) -> None:
+        panel = self._panel()
+        unscored = panel[~panel["scored_fold"].astype(bool)]
+        assert len(unscored) > 0
+        assert unscored["season"].max() < 2019
+        assert unscored["comp_residual"].notna().any(), (
+            "these rows exist to carry a signal; without one they are dead weight")
 
     def test_the_panel_is_wider_than_the_labelled_population(self) -> None:
         """If these were equal the backtest would be ranking only the players
@@ -211,3 +224,364 @@ class TestBuiltPanel:
         assert coverage.is_monotonic_increasing, (
             "coverage rising across the backtest seasons is the §17.4 hazard "
             "and must stay visible")
+
+
+# --------------------------------------------------------------------------
+# the undervaluation signal -- METHODOLOGY §17.1 and §17.2
+# --------------------------------------------------------------------------
+
+class TestNestedComparison:
+    def test_the_baseline_already_knows_the_price(self) -> None:
+        """The gate question is 'beyond pick cheap players'. A comparison whose
+        baseline did not contain the price would answer a different one."""
+        assert set(undervaluation.PRICE_COLUMNS) == {"log_comp_now", "log_mv_now"}
+
+    def test_a_missing_price_gets_an_indicator_rather_than_a_silent_median(self) -> None:
+        """A market value is absent for 19-41% of the population and §10.3
+        established that absence is informative. Imputing and saying nothing
+        would weaken the opponent this test is meant to be strong."""
+        rows = pd.DataFrame({"log_comp_now": [1.0, 2.0, np.nan],
+                             "log_mv_now": [3.0, np.nan, 5.0]})
+        X, _ = undervaluation._matrix(rows, None, None)
+        assert "log_mv_now__missing" in X.columns
+        assert X["log_mv_now__missing"].tolist() == [0.0, 1.0, 0.0]
+        assert X["log_mv_now"].notna().all(), "the level is filled, the fact is kept"
+
+    def test_the_test_folds_median_never_fills_the_test_fold(self) -> None:
+        """The training fold's median is passed forward explicitly. Recomputing
+        it on the test rows would let a fold's own distribution decide how its
+        gaps are filled."""
+        train = pd.DataFrame({"log_comp_now": [1.0, 1.0, 1.0],
+                              "log_mv_now": [2.0, 2.0, 2.0]})
+        test = pd.DataFrame({"log_comp_now": [np.nan], "log_mv_now": [99.0]})
+        _, medians = undervaluation._matrix(train, None, None)
+        X_test, _ = undervaluation._matrix(test, None, medians)
+        assert X_test["log_comp_now"].iloc[0] == 1.0, (
+            "filled from training, not from the test fold's own single row")
+
+
+class TestVerdictThresholdsComeFromPreRegistration:
+    def _result(self, mean, positive, scored=5):
+        return {"mean_increment": mean, "folds_positive": positive,
+                "folds_scored": scored, "metric": "r2"}
+
+    def test_a_negative_increment_fails_however_many_folds_are_positive(self) -> None:
+        v = undervaluation.apply_thresholds(cfg, self._result(-0.01, 4))
+        assert v["verdict"] == "FAIL"
+
+    def test_a_positive_increment_in_too_few_folds_is_weak_not_pass(self) -> None:
+        """§17.1: an unstable increment is not a signal."""
+        v = undervaluation.apply_thresholds(cfg, self._result(0.05, 3))
+        assert v["verdict"] == "WEAK"
+
+    def test_a_positive_increment_in_almost_every_fold_passes(self) -> None:
+        v = undervaluation.apply_thresholds(cfg, self._result(0.05, 5))
+        assert v["verdict"] == "PASS" and v["material"]
+
+    def test_a_pass_below_the_materiality_threshold_is_labelled_immaterial(self) -> None:
+        """§17.1 forbids describing an immaterial increment as a finding."""
+        v = undervaluation.apply_thresholds(cfg, self._result(0.001, 5))
+        assert v["verdict"] == "PASS" and not v["material"]
+        assert "forbids" in v["immaterial_note"]
+
+    def test_the_thresholds_are_read_from_config_not_hard_coded(self) -> None:
+        v = undervaluation.apply_thresholds(cfg, self._result(0.05, 5))
+        assert v["materiality_threshold"] == cfg.require(
+            "evaluation", "signal", "materiality")
+
+
+class TestTrackOneConsequence:
+    """§17.2's consequence was fixed before the result existed, so the code that
+    applies it must not be able to soften it."""
+
+    def _comparison(self, signal, verdict, material=True):
+        return {"signal": signal, "outcome": "mv_growth_t2", "verdict": verdict,
+                "material": material, "pre_registered": True,
+                "family": "linear", "baseline": "price"}
+
+    def test_no_track_1_signal_passing_makes_track_1_a_control(self) -> None:
+        v = undervaluation.track_1_verdict([
+            self._comparison("comp_residual", "FAIL"),
+            self._comparison("comp_model_margin", "WEAK")])
+        assert v["track_1_is_a_control"] is True
+        assert "CONTROL" in v["consequence"]
+
+    def test_one_passing_signal_is_enough_to_avoid_the_control_framing(self) -> None:
+        v = undervaluation.track_1_verdict([
+            self._comparison("comp_residual", "FAIL"),
+            self._comparison("comp_model_margin", "PASS")])
+        assert v["track_1_is_a_control"] is False
+
+    def test_the_post_hoc_age_baseline_cannot_satisfy_17_2(self) -> None:
+        """The age-controlled comparison was added after seeing the result. It
+        is a diagnostic, and a diagnostic must not be able to decide a
+        pre-registered verdict."""
+        diagnostic = {**self._comparison("comp_residual", "PASS"),
+                      "baseline": "price_and_age", "pre_registered": False}
+        v = undervaluation.track_1_verdict([
+            diagnostic, self._comparison("comp_model_margin", "FAIL")])
+        assert v["track_1_is_a_control"] is True, (
+            "a post-hoc baseline decided a pre-registered verdict")
+
+    def test_a_track_2_signal_cannot_satisfy_a_track_1_condition(self) -> None:
+        v = undervaluation.track_1_verdict([
+            self._comparison("mv_residual", "PASS"),
+            self._comparison("comp_residual", "FAIL"),
+            self._comparison("comp_model_margin", "FAIL")])
+        assert v["track_1_is_a_control"] is True
+
+
+# --------------------------------------------------------------------------
+# the backtest -- brief §29
+# --------------------------------------------------------------------------
+
+def _candidates(n=100, season=2020) -> pd.DataFrame:
+    rng = np.random.default_rng(3)
+    return pd.DataFrame({
+        "player_id": [f"p{i}" for i in range(n)],
+        "season": season,
+        "guaranteed_compensation": rng.lognormal(12, 0.8, n),
+        "market_value_eur": rng.lognormal(13, 1.0, n),
+        "obs_log_mv_growth": rng.normal(0.2, 0.8, n),
+        "target_log_mv_t2": rng.normal(13.5, 1.0, n),
+        "target_mv_doubled_t2": rng.random(n) > 0.6,
+        "target_any_fee_transfer_t2": rng.random(n) > 0.8,
+        "target_max_transfer_fee_eur_t2": rng.lognormal(13, 1, n),
+        "age_at_league_year_end": rng.integers(18, 35, n).astype(float),
+        "ga_total_p90": rng.normal(0, 0.2, n),
+        "goals_p90": rng.random(n) * 0.6,
+        "pred_log_mv_growth": rng.normal(0, 0.5, n),
+        "pred_log_mv_t2": rng.normal(13.5, 1.0, n),
+        "score_sale_t2": rng.random(n),
+        "comp_residual": rng.normal(0, 0.7, n),
+        "mv_residual": rng.normal(0, 0.7, n),
+        "comp_model_margin": rng.normal(0, 0.3, n),
+        "scored_fold": True,
+    })
+
+
+class TestSelection:
+    def test_a_row_whose_ranking_column_is_missing_is_not_a_candidate(self) -> None:
+        """Letting it in at the bottom would pad a thin strategy with arbitrary
+        players and pull it toward the population mean."""
+        rows = _candidates(50)
+        rows.loc[rows.index[:45], "pred_log_mv_growth"] = np.nan
+        picked = backtest.select(rows, "model_predicted_mv_growth", 20, 1)
+        assert len(picked) == 5
+
+    def test_the_cheapest_strategy_really_picks_the_cheapest(self) -> None:
+        rows = _candidates(50)
+        picked = backtest.select(rows, "cheapest", 10, 1)
+        cutoff = rows["guaranteed_compensation"].nsmallest(10).max()
+        assert picked["guaranteed_compensation"].max() <= cutoff
+
+    def test_the_budget_skips_an_unaffordable_player_rather_than_stopping(self) -> None:
+        """A club that cannot afford its first choice signs its second; it does
+        not stop recruiting."""
+        rows = _candidates(50)
+        rows.loc[rows.index[0], "guaranteed_compensation"] = 1e12
+        rows.loc[rows.index[0], "pred_log_mv_growth"] = 1e6
+        picked = backtest.select(rows, "model_predicted_mv_growth", 10, 1,
+                                 budget=float(rows["guaranteed_compensation"]
+                                              .nsmallest(20).sum()))
+        assert rows.index[0] not in picked.index
+        assert len(picked) > 1
+
+    def test_a_strategy_whose_column_is_absent_reports_that_it_did_not_run(self) -> None:
+        """Three of brief §29's baselines silently reported zeros on the first
+        run because the panel was not carrying their performance columns. Zero
+        growth and no growth read identically in a table."""
+        rows = _candidates(60).drop(columns=["goals_p90"])
+        result = backtest.run_strategy(cfg, rows, "highest_goals_p90", 20, 1, False)
+        assert result["ran"] is False
+        assert "absent" in result["pooled"]["error"]
+
+
+class TestPortfolioScoring:
+    def test_the_scoreable_share_is_reported_with_the_outcome(self) -> None:
+        """§17.4. A strategy that selects well-tracked players is measured on a
+        different population, and in separate tables that reads as skill."""
+        rows = _candidates(60)
+        rows.loc[rows.index[:30], "obs_log_mv_growth"] = np.nan
+        scored = backtest.score_portfolio(rows.head(40), rows)
+        assert scored["scoreable_growth"] < 1.0
+        assert "population_scoreable_growth" in scored
+
+    def test_downside_and_concentration_are_reported_not_just_the_median(self) -> None:
+        """One Almada and nineteen zeros is not a strategy."""
+        rows = _candidates(60)
+        scored = backtest.score_portfolio(rows.head(20), rows)
+        assert "share_that_fell" in scored and "p10_log_mv_growth" in scored
+        assert "top_contributor_share" in scored
+
+    def test_the_currency_figure_is_named_simulated(self) -> None:
+        """Brief §29 forbids an ROI claim without observable acquisition costs,
+        and this project does not observe them."""
+        scored = backtest.score_portfolio(_candidates(60).head(20), _candidates(60))
+        assert "simulated_value_creation_eur" in scored
+        assert not any("roi" in k or "return" in k for k in scored)
+
+
+# --------------------------------------------------------------------------
+# the Opportunity Score -- brief §30, METHODOLOGY §17.3
+# --------------------------------------------------------------------------
+
+class TestOpportunityScoreIsAnOrdering:
+    def test_every_component_carries_a_provenance_label(self) -> None:
+        """Brief §30 requires observed / estimated / predicted / simulated /
+        assumed on every component, wherever the score is displayed."""
+        allowed = {"observed", "estimated", "predicted", "simulated", "assumed"}
+        for row in opportunity.component_manifest(cfg):
+            assert row["provenance"] in allowed, row
+
+    def test_the_manifest_is_generated_from_the_definitions_it_describes(self) -> None:
+        """Transcribing it by hand is how a component gets added to the score
+        and left out of its own labelling."""
+        assert ({r["component"] for r in opportunity.component_manifest(cfg)}
+                == set(opportunity.COMPONENTS))
+
+    def test_the_classifier_enters_only_as_a_rank(self) -> None:
+        """§17.3. Its Brier skill is +0.041; the number is not a probability."""
+        spec = opportunity.COMPONENTS["sale_likelihood_rank"]
+        assert "RANK ONLY" in spec["note"]
+        rows = _candidates(80)
+        ranks = opportunity.component_ranks(rows)
+        assert ranks["sale_likelihood_rank"].between(0, 1).all()
+
+    def test_the_score_is_bounded_and_therefore_not_a_currency(self) -> None:
+        rows = _candidates(80)
+        weights = dict(cfg.require("evaluation", "opportunity_score", "weights"))
+        values = opportunity.score(rows, weights).dropna()
+        assert values.between(0, 1).all()
+
+    def test_ranks_are_computed_within_season(self) -> None:
+        """Pooling seasons would let league-wide compensation inflation make
+        later seasons score higher for no reason."""
+        early, late = _candidates(60, 2019), _candidates(60, 2023)
+        late["guaranteed_compensation"] *= 3
+        both = pd.concat([early, late], ignore_index=True)
+        scored = opportunity.add_scores(cfg, both)
+        by_season = scored.groupby("season")["opportunity_score"].mean()
+        assert abs(by_season.loc[2019] - by_season.loc[2023]) < 0.10
+
+    def test_a_player_missing_a_component_is_unscoreable_not_reweighted(self) -> None:
+        """Reweighting around a gap would score two players on two different
+        scales and put them in one ranking."""
+        rows = _candidates(80)
+        rows.loc[rows.index[:20], "mv_residual"] = np.nan
+        weights = dict(cfg.require("evaluation", "opportunity_score", "weights"))
+        values = opportunity.score(rows, weights)
+        assert values.iloc[:20].isna().all()
+        assert values.iloc[20:].notna().all()
+
+    def test_the_briefs_own_formula_is_built_so_it_can_be_measured(self) -> None:
+        """Brief §30 says do not adopt it automatically. Rejecting it without
+        scoring it would be a preference rather than a finding."""
+        values = opportunity.brief_expected_surplus(_candidates(50))
+        assert values.notna().any()
+        assert "brief_expected_surplus" in backtest.SCORE_STRATEGIES
+
+
+# --------------------------------------------------------------------------
+# robustness -- brief §34, §48, METHODOLOGY §17.5
+# --------------------------------------------------------------------------
+
+class TestStabilityVerdict:
+    def _results(self, weighting, noise):
+        return {"weighting": {"comparisons": [{"mean_overlap": v} for v in weighting]},
+                "seed": {"comparisons": [{"mean_overlap": v} for v in noise]}}
+
+    def test_a_low_overlap_forces_the_specification_sensitive_label(self) -> None:
+        v = robustness.verdict(cfg, self._results([0.2, 0.3], [0.3, 0.4]))
+        assert v["state"] == "SPECIFICATION-SENSITIVE"
+        assert "NOT presented as recommendations" in v["consequence"]
+
+    def test_a_high_overlap_is_reported_stable(self) -> None:
+        v = robustness.verdict(cfg, self._results([0.9, 0.95], [0.9, 0.92]))
+        assert v["state"] == "STABLE" and v["is_stable"] is True
+
+    def test_the_mean_never_hides_a_family_that_fails(self) -> None:
+        """0.41 averaged with 0.94 is 0.61, which reads as qualified and is two
+        different answers. The per-family split is reported beside it."""
+        v = robustness.verdict(cfg, self._results([0.41], [0.94]))
+        assert v["by_family"]["weighting"]["state"] == "SPECIFICATION-SENSITIVE"
+        assert v["by_family"]["input_noise"]["state"] == "STABLE"
+        assert v["weakest_family"] == "weighting"
+        assert "SPECIFICATION-SENSITIVE" in v["split_note"]
+
+    def test_the_thresholds_are_the_pre_registered_ones(self) -> None:
+        v = robustness.verdict(cfg, self._results([0.6], [0.6]))
+        assert v["thresholds"]["unstable_below"] == cfg.require(
+            "evaluation", "robustness", "overlap_unstable_below")
+
+
+class TestOverlap:
+    def test_identical_shortlists_overlap_completely(self) -> None:
+        assert robustness.overlap({1, 2, 3}, {1, 2, 3}) == 1.0
+
+    def test_disjoint_shortlists_overlap_not_at_all(self) -> None:
+        assert robustness.overlap({1, 2}, {3, 4}) == 0.0
+
+    def test_an_empty_shortlist_is_not_scored_as_agreement(self) -> None:
+        assert np.isnan(robustness.overlap(set(), {1, 2}))
+
+
+class TestProspectiveWeighting:
+    def test_the_first_season_is_skipped_because_it_has_no_history(self) -> None:
+        """Choosing a formulation using the season you then score it on is
+        picking the specification off the test set."""
+        panel = pd.concat([_candidates(120, s) for s in (2019, 2020, 2021)],
+                          ignore_index=True)
+        scored = opportunity.add_scores(cfg, panel)
+        out = robustness.prospective_weighting(cfg, scored, 20)
+        assert out["by_season"][0]["chosen_from_history"] is None
+        assert out["folds_scored"] < len(out["by_season"])
+
+    def test_hindsight_is_reported_as_the_bound_nobody_could_reach(self) -> None:
+        panel = pd.concat([_candidates(120, s) for s in (2019, 2020, 2021)],
+                          ignore_index=True)
+        out = robustness.prospective_weighting(
+            cfg, opportunity.add_scores(cfg, panel), 20)
+        assert out["best_in_hindsight_mean"] >= (out["prospective_mean"] or -9)
+
+
+# --------------------------------------------------------------------------
+# the rendered report
+# --------------------------------------------------------------------------
+
+@pytest.mark.skipif(not (cfg.path("reports") / "backtest.json").exists(),
+                    reason="Phase 6 results not built")
+class TestRenderedReport:
+    @staticmethod
+    def _text() -> str:
+        return (cfg.path("reports") / "business_evaluation.md").read_text(encoding="utf-8")
+
+    def test_the_report_exists_and_answers_the_gate_question(self) -> None:
+        text = self._text()
+        assert "pick cheap players" in text
+        assert "did not run" not in text or "_did not run" in text
+
+    def test_every_backtest_row_carries_its_scoreable_share(self) -> None:
+        """§17.4 in the rendered artefact, not only in the JSON."""
+        assert "**Scoreable**" in self._text()
+
+    def test_no_currency_figure_is_called_a_return(self) -> None:
+        """Brief §29 forbids an ROI claim without observable acquisition costs.
+
+        Checked as a claim rather than as a string: the words appear in this
+        report precisely because it disclaims them, so an absence rule would
+        fail on its own disclaimer. Every line mentioning a return must be
+        negating one.
+        """
+        text = self._text().lower()
+        assert "simulated value creation" in text, (
+            "brief §29 requires the currency figure to carry that name")
+
+        negations = ("no ", "not ", "forbid", "prohibit", "without", "never")
+        offenders = [
+            line for line in text.splitlines()
+            if ("roi" in line.split() or "return on investment" in line
+                or "return" in line)
+            and not any(n in line for n in negations)]
+        assert offenders == [], (
+            f"a figure is presented as a return: {offenders[:2]}")

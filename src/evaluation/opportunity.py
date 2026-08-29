@@ -1,0 +1,327 @@
+"""The Opportunity Score of brief §30 — an ordering, and not an expectation.
+
+Brief §30 offers a formula and explicitly says not to adopt it automatically:
+
+    P(breakout) × projected_future_value − estimated_acquisition_cost
+
+Phase 5 turned "not automatically" into "not at all", and for a measured reason
+rather than a stylistic one. The sale classifier's AUC of 0.775 is a usable
+ordering; its Brier skill of **+0.041** over the base rate, and a calibration gap
+reaching 0.180, mean the numbers attached to that ordering are not probabilities.
+Multiply an uncalibrated probability by a projected value and the product is a
+figure in dollars that no dollar backs. The second term is no better: acquisition
+cost for an incoming player is not observable in this data, so it would have to
+be assumed and the assumption would carry the result.
+
+So METHODOLOGY §17.3 binds this module:
+
+* the score is built on **within-season ranks**, and the classifier enters only
+  as a rank;
+* it is **not denominated in currency** and is never called expected surplus;
+* **every component carries a provenance label** — observed / estimated /
+  predicted / simulated / assumed;
+* **alternative formulations are fitted and compared**, including the brief's
+  own, so the reason for rejecting it is a measurement rather than an assertion;
+* **no recommendation is published without its interval.**
+
+Why ranks rather than z-scores
+------------------------------
+
+A rank is bounded, so no component can dominate the score because its units are
+large or its tail is long — and these components have long tails: the normalised
+conformal interval width has a median near ×12 and a 99th percentile past ×1,000.
+A z-score composite would be that one column with decoration. Ranks are computed
+**within season**, which also removes the league-wide compensation inflation that
+would otherwise make later seasons score higher for no reason.
+
+The coverage problem, stated rather than solved
+-----------------------------------------------
+
+Three of the five components need a market value, which exists for 59% of the
+2019 population and 81% of the 2023 one — and §4.5 established that the tracked
+subpopulation changed *character* across exactly these seasons. So the full score
+is computable for a **non-random majority** of players, not for all of them.
+A second formulation using only ASA-derived components is therefore scored
+alongside it, covering everyone, and the difference between the two populations
+is reported rather than papered over.
+
+Usage:
+    python -m src.evaluation.opportunity
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+
+import numpy as np
+import pandas as pd
+
+from src.utils.config import Config, load_config
+from src.utils import jsonio
+from src.utils.logging import get_logger
+
+log = get_logger(__name__)
+
+
+# Each component: the column it ranks, which direction is good, and the
+# provenance label brief §30 requires wherever the score is displayed.
+COMPONENTS: dict[str, dict] = {
+    "value_growth_rank": {
+        "column": "pred_log_mv_growth", "higher_is_better": True,
+        "provenance": "predicted",
+        "needs_market_value": True,
+        "label": "Predicted market-value growth to T+2",
+        "note": "Model output. Out-of-sample; interval spans a factor of ~9 at "
+                "90% and must be quoted with it.",
+    },
+    "sale_likelihood_rank": {
+        "column": "score_sale_t2", "higher_is_better": True,
+        "provenance": "predicted",
+        "needs_market_value": False,
+        "label": "Sale-likelihood ordering",
+        "note": "RANK ONLY. The underlying score is not a calibrated "
+                "probability (Brier skill +0.041) and is never displayed as a "
+                "percentage.",
+    },
+    "undervaluation_rank": {
+        "column": "mv_residual", "higher_is_better": False,
+        "provenance": "estimated",
+        "needs_market_value": True,
+        "label": "Undervaluation against performance-implied value",
+        "note": "Residual from a model that sees no monetary feature. "
+                "Estimated, not observed: it is a model's opinion about a "
+                "price, not a price.",
+    },
+    "acquisition_cost_rank": {
+        "column": "guaranteed_compensation", "higher_is_better": False,
+        "provenance": "observed",
+        "needs_market_value": False,
+        "label": "Current compensation (lower scores higher)",
+        "note": "MLSPA-published guaranteed compensation, joined as of the "
+                "prediction date. The only fully observed component -- and it "
+                "is COMPENSATION, not an acquisition fee, which is not "
+                "observable in this data.",
+    },
+    "certainty_rank": {
+        "column": "mv_interval_half_90", "higher_is_better": False,
+        "provenance": "estimated",
+        "needs_market_value": True,
+        "label": "Narrowness of the 90% prediction interval",
+        "note": "Normalised conformal half-width. Estimated. Ranked rather "
+                "than used as a level because its tail is extreme.",
+    },
+}
+
+# A formulation using only components that exist for every player. Scored
+# alongside the full score because the full one is computable for a non-random
+# 59-81% of the population, and a recommendation system that silently drops the
+# untracked players is making a selection it has not declared.
+ASA_ONLY_COMPONENTS = ("sale_likelihood_rank", "acquisition_cost_rank")
+
+# The brief's own formula, built ONLY so its rejection is a measurement.
+# Never published as a recommendation, never denominated for a reader.
+BRIEF_FORMULA = "brief_expected_surplus"
+
+
+def component_ranks(rows: pd.DataFrame) -> pd.DataFrame:
+    """Within-season percentile ranks, one column per component.
+
+    ``pct=True`` puts every component on 0-1 regardless of its units and tail,
+    which is the point: a z-score composite of these columns would be the
+    interval width and four rounding errors.
+    """
+    out = pd.DataFrame(index=rows.index)
+    for name, spec in COMPONENTS.items():
+        column = spec["column"]
+        if column not in rows.columns:
+            continue
+        values = pd.to_numeric(rows[column], errors="coerce")
+        if not spec["higher_is_better"]:
+            values = -values
+        out[name] = values.rank(pct=True)
+    return out
+
+
+def score(rows: pd.DataFrame, weights: dict[str, float],
+          require_all: bool = True) -> pd.Series:
+    """Weighted mean of the component ranks, on the rows that have them all.
+
+    ``require_all`` is the honest default. Reweighting around a missing
+    component would silently score two players on two different scales and put
+    them in one ranking; a player who cannot be scored is reported as
+    unscoreable instead.
+    """
+    ranks = component_ranks(rows)
+    used = [c for c in weights if c in ranks.columns]
+    if not used:
+        return pd.Series(np.nan, index=rows.index)
+    total = sum(weights[c] for c in used)
+    weighted = sum(ranks[c] * weights[c] for c in used) / total
+    if require_all:
+        complete = ranks[used].notna().all(axis=1)
+        weighted = weighted.where(complete)
+    return weighted
+
+
+def brief_expected_surplus(rows: pd.DataFrame) -> pd.Series:
+    """`P(breakout) × projected_value − cost`, computed so it can be rejected.
+
+    Two things are wrong with it and both are measured elsewhere in this
+    project rather than asserted here:
+
+    1. the probability is not calibrated (Brier skill +0.041), so the product
+       is not an expectation of anything;
+    2. `cost` has to stand in for an acquisition fee that this data does not
+       observe, so guaranteed compensation is substituted and the substitution
+       carries the result.
+
+    It is scored in the backtest beside the rank composite. If it wins, that is
+    a finding and this docstring is wrong. If it loses, the rejection is
+    evidence rather than taste.
+    """
+    p = pd.to_numeric(rows.get("score_sale_t2"), errors="coerce")
+    projected = np.expm1(pd.to_numeric(rows.get("pred_log_mv_t2"), errors="coerce"))
+    cost = pd.to_numeric(rows.get("guaranteed_compensation"), errors="coerce")
+    return p * projected - cost
+
+
+def add_scores(cfg: Config, panel: pd.DataFrame) -> pd.DataFrame:
+    """Every formulation, ranked within season, appended to the panel."""
+    weights = dict(cfg.require("evaluation", "opportunity_score", "weights"))
+    alternatives = dict(cfg.require("evaluation", "opportunity_score",
+                                    "alternative_weightings"))
+    out = panel.copy()
+
+    def per_season(fn) -> pd.Series:
+        return pd.concat([fn(block) for _, block in out.groupby("season")]
+                         ).reindex(out.index)
+
+    out["opportunity_score"] = per_season(lambda b: score(b, weights))
+    out["opportunity_score_asa_only"] = per_season(
+        lambda b: score(b, {c: weights.get(c, 1.0) for c in ASA_ONLY_COMPONENTS}))
+    for name, alt in alternatives.items():
+        out[f"opportunity_score_{name}"] = per_season(lambda b, a=alt: score(b, a))
+    out[BRIEF_FORMULA] = per_season(brief_expected_surplus)
+    return out
+
+
+def coverage(panel: pd.DataFrame) -> dict:
+    """Who can be scored, and who cannot. §17.3's honesty requirement."""
+    rows = []
+    for season, block in panel.groupby("season"):
+        entry = {"season": int(season), "population": int(len(block))}
+        for column in ("opportunity_score", "opportunity_score_asa_only"):
+            if column in block.columns:
+                entry[f"scoreable_{column}"] = round(
+                    float(block[column].notna().mean()), 4)
+        scored = block[block["opportunity_score"].notna()]
+        unscored = block[block["opportunity_score"].isna()]
+        # WHO is excluded matters more than how many, because §4.5 established
+        # the tracked population is not a random sample of the whole one.
+        for c in ("age_at_league_year_end", "guaranteed_compensation",
+                  "minutes_played"):
+            if c in block.columns and len(scored) and len(unscored):
+                entry[f"mean_{c}_scoreable"] = round(float(
+                    pd.to_numeric(scored[c], errors="coerce").mean()), 2)
+                entry[f"mean_{c}_unscoreable"] = round(float(
+                    pd.to_numeric(unscored[c], errors="coerce").mean()), 2)
+        rows.append(entry)
+    return {"by_season": rows}
+
+
+def component_correlations(panel: pd.DataFrame) -> list[dict]:
+    """Do the components say different things, or the same thing five times?
+
+    A score whose components correlate at 0.9 is one component with a committee.
+    Reported so a reader can see how much independent information the weighting
+    is actually combining.
+    """
+    ranks = pd.concat([component_ranks(b) for _, b in panel.groupby("season")])
+    out = []
+    columns = list(ranks.columns)
+    for i, a in enumerate(columns):
+        for b in columns[i + 1:]:
+            both = ranks[a].notna() & ranks[b].notna()
+            if both.sum() < 100:
+                continue
+            out.append({"a": a, "b": b, "n": int(both.sum()),
+                        "spearman": round(float(
+                            ranks.loc[both, a].corr(ranks.loc[both, b],
+                                                    method="spearman")), 4)})
+    return sorted(out, key=lambda d: -abs(d["spearman"]))
+
+
+def component_manifest(cfg: Config) -> list[dict]:
+    """The §30 provenance table, generated from the same dict the score uses.
+
+    Written from the definitions rather than transcribed, so a component cannot
+    be added to the score without appearing in its own labelling.
+    """
+    weights = dict(cfg.require("evaluation", "opportunity_score", "weights"))
+    return [{"component": name, "weight": weights.get(name),
+             "column": spec["column"],
+             "direction": "higher is better" if spec["higher_is_better"]
+                          else "lower is better",
+             "provenance": spec["provenance"],
+             "requires_market_value": spec["needs_market_value"],
+             "label": spec["label"], "note": spec["note"]}
+            for name, spec in COMPONENTS.items()]
+
+
+def run(cfg: Config, panel: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    scored = add_scores(cfg, panel)
+    in_folds = scored[scored["scored_fold"].astype(bool)]
+    return scored, {
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "formulation": (
+            "Weighted mean of within-season percentile ranks. NOT an expected "
+            "surplus and not denominated in currency: brief §30's product form "
+            "requires a calibrated probability, and Phase 5 measured this "
+            "classifier's Brier skill at +0.041 over the base rate. The output "
+            "is an ORDERING."),
+        "uses_calibrated_probability": False,
+        "components": component_manifest(cfg),
+        "alternative_weightings": dict(cfg.require(
+            "evaluation", "opportunity_score", "alternative_weightings")),
+        "asa_only_components": list(ASA_ONLY_COMPONENTS),
+        "coverage": coverage(in_folds),
+        "component_correlations": component_correlations(in_folds),
+        "interval_requirement": (
+            "§17.3: no recommendation is published without its interval. The "
+            "panel carries both flavours -- the constant-width one Phase 5 "
+            "validated at a readable size, and the per-row normalised one that "
+            "can rank certainty and whose tail is extreme."),
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--config", default=None)
+    a = ap.parse_args()
+    cfg = load_config(a.config)
+
+    path = cfg.path("processed") / "oos_predictions.parquet"
+    if not path.exists():
+        raise SystemExit("run `python -m src.evaluation.oos` first")
+
+    scored, summary = run(cfg, pd.read_parquet(path))
+    out = cfg.path("processed") / "opportunity_scores.parquet"
+    scored.to_parquet(out, index=False)
+    jsonio.write(summary, cfg.path("reports") / "opportunity_score.json")
+    log.info("wrote %s and %s", out, cfg.path("reports") / "opportunity_score.json")
+
+    for row in summary["coverage"]["by_season"]:
+        log.info("  %d: %d players, full score covers %.0f%%, ASA-only %.0f%% "
+                 "(scoreable mean comp %s vs unscoreable %s)",
+                 row["season"], row["population"],
+                 100 * row.get("scoreable_opportunity_score", 0),
+                 100 * row.get("scoreable_opportunity_score_asa_only", 0),
+                 row.get("mean_guaranteed_compensation_scoreable"),
+                 row.get("mean_guaranteed_compensation_unscoreable"))
+    log.info("component rank correlations (top 3): %s",
+             summary["component_correlations"][:3])
+
+
+if __name__ == "__main__":
+    main()

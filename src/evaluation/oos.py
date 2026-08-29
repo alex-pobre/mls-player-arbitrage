@@ -71,6 +71,20 @@ MODEL_TARGETS = {
     "target_any_fee_transfer_t2": "score_sale_t2",
 }
 
+# Prior seasons a signal column needs before it can be computed at all.
+#
+# NOT the same quantity as validation.MIN_TRAIN_SEASONS, which is 4, and the
+# difference matters. Four is what a SCORED fold needs: a metric computed on two
+# seasons of history is a metric nobody should read. Two is what a signal COLUMN
+# needs to exist out-of-sample, and a signal column on an early season is used
+# only as training data for the nested comparison in §17.1 — never scored, never
+# reported, never in a table.
+#
+# Without this the first scored fold would have no earlier rows carrying a
+# signal to fit the nested comparison on, and the §17.1 test would lose its
+# first fold to an accounting artefact rather than to a data limitation.
+SIGNAL_MIN_TRAIN_SEASONS = 2
+
 # The two prices an undervaluation residual can be taken against, and the
 # observed column each is measured from.
 IMPLIED_PRICES = {
@@ -85,6 +99,13 @@ CARRY = (
     "age_at_league_year_end", "minutes_played", "tm_matched",
     "guaranteed_compensation", "market_value_eur",
     "u22_slot_eligible_estimated", "seasons_observed_to_date",
+    # Performance columns, carried because brief section 29 names three
+    # performance-ranked baselines -- highest on-ball value, highest goals per
+    # 90, and salary-adjusted performance. Without them those three select no
+    # players and silently report zero, which is how a backtest ends up
+    # comparing a model against nothing and calling it a win.
+    "ga_total_p90", "goals_p90", "xgoals_plus_xassists_p90",
+    "minutes_share_of_available",
 )
 
 OUTCOMES = (
@@ -264,19 +285,30 @@ def build(cfg: Config, frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     if not designs:
         return pd.DataFrame(), {"error": "no target has any label in this configuration"}
 
-    # One fold set for the whole panel: the test seasons every fitted target can
-    # score. A panel whose columns came from different fold sets would compare
-    # models across different histories without saying so.
+    # SCORED seasons: the test folds every fitted target can score, which is the
+    # same set Phase 5 reported. A panel whose columns came from different fold
+    # sets would compare models across different histories without saying so.
     fold_sets = [set(f.test_season for f in validation.rolling_origin(d.seasons.tolist()))
                  for d in designs.values()]
-    test_seasons = sorted(set.intersection(*fold_sets)) if fold_sets else []
-    if not test_seasons:
+    scored_seasons = sorted(set.intersection(*fold_sets)) if fold_sets else []
+    if not scored_seasons:
         return pd.DataFrame(), {"error": "no test season is scoreable by every target"}
+
+    # PREDICTED seasons: every season with enough prior history for a signal to
+    # exist out-of-sample. The extra early seasons are training data for the
+    # nested comparison of §17.1 and are never scored -- `scored_fold` marks
+    # which is which, and every downstream metric filters on it.
+    pool_seasons = sorted(int(s) for s in pool["season"].unique())
+    predicted_seasons = sorted(
+        s for i, s in enumerate(pool_seasons)
+        if i >= SIGNAL_MIN_TRAIN_SEASONS and s <= max(scored_seasons))
+    test_seasons = sorted(set(predicted_seasons) | set(scored_seasons))
 
     blocks = []
     for season in test_seasons:
         rows = pool[pool["season"] == season].reset_index(drop=True)
         block = rows[[c for c in CARRY if c in rows.columns]].copy()
+        block["scored_fold"] = season in scored_seasons
         for c in OUTCOMES:
             if c in rows.columns:
                 block[c] = rows[c].to_numpy()
@@ -291,6 +323,10 @@ def build(cfg: Config, frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
                 continue
             tr_idx = np.flatnonzero(d.seasons.isin(train_seasons).to_numpy())
             if len(tr_idx) < 100:
+                # Too little history for this target in this season. The column
+                # is left null rather than filled from a model fitted on 60
+                # rows, and the row is training data for a nested comparison
+                # that will simply not see this signal.
                 continue
             X_pred = design.prediction_matrix(d, rows)
             tr, pr = design.prepare_tree(d.X.iloc[tr_idx], X_pred, d.categorical)
@@ -387,12 +423,13 @@ def _derive_growth_columns(panel: pd.DataFrame) -> pd.DataFrame:
 
 
 def _summarise(panel: pd.DataFrame, test_seasons: list[int],
-               designs: dict[str, design.Design]) -> dict:
+               designs: dict[str, design.Design]) -> dict:  # noqa: D401
     """Coverage of every derived column, because a component that is 60% present
     silently excludes 40% of the population from any score that uses it."""
     by_season = []
     for season, block in panel.groupby("season"):
-        entry = {"season": int(season), "rows": int(len(block))}
+        entry = {"season": int(season), "rows": int(len(block)),
+                 "scored_fold": bool(block["scored_fold"].iloc[0])}
         for c in ("mv_residual", "comp_residual", "pred_log_mv_growth",
                   "score_sale_t2", "mv_interval_half_90",
                   "target_log_mv_t2", "target_any_fee_transfer_t2"):
@@ -401,7 +438,10 @@ def _summarise(panel: pd.DataFrame, test_seasons: list[int],
         by_season.append(entry)
     return {
         "test_seasons": [int(s) for s in test_seasons],
+        "scored_seasons": sorted(int(s) for s in panel.loc[panel["scored_fold"], "season"].unique()),
+        "signal_only_seasons": sorted(int(s) for s in panel.loc[~panel["scored_fold"], "season"].unique()),
         "rows": int(len(panel)),
+        "scored_rows": int(panel["scored_fold"].sum()),
         "targets_fitted": sorted(designs),
         "columns": sorted(panel.columns),
         "coverage_by_season": by_season,
@@ -431,9 +471,16 @@ def main() -> None:
                  cfg.path("processed") / "_oos_summary.json")
     log.info("wrote %s: %d rows x %d columns over seasons %s",
              out, len(panel), panel.shape[1], summary["test_seasons"])
+    log.info("  %d rows in %d scored folds %s; %d rows in %s carry signals for "
+             "the nested comparison only and are never scored",
+             summary["scored_rows"], len(summary["scored_seasons"]),
+             summary["scored_seasons"],
+             summary["rows"] - summary["scored_rows"],
+             summary["signal_only_seasons"])
     for row in summary["coverage_by_season"]:
-        log.info("  %d: %d rows, mv_residual %.2f, sale score %.2f, "
-                 "mv label %.2f", row["season"], row["rows"],
+        log.info("  %d%s: %d rows, mv_residual %.2f, sale score %.2f, "
+                 "mv label %.2f", row["season"],
+                 "" if row["scored_fold"] else " (signal only)", row["rows"],
                  row.get("coverage_mv_residual", float("nan")),
                  row.get("coverage_score_sale_t2", float("nan")),
                  row.get("coverage_target_log_mv_t2", float("nan")))

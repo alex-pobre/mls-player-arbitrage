@@ -1,0 +1,405 @@
+"""Render the Phase 6 results into a document a reviewer can argue with.
+
+Three rules govern the layout, and all three come from METHODOLOGY §17.
+
+**A verdict appears with its pre-registered threshold beside it.** §17.1's
+PASS/WEAK/FAIL and §17.5's stability states are printed with the number they
+were tested against, so a reader can check the arithmetic rather than trust the
+word.
+
+**The scoreable share sits in the same row as every backtest outcome.** §17.4
+requires it. A strategy that selects well-tracked players is measured on a
+different population from one that does not, and in separate tables that
+difference reads as skill.
+
+**A signal's direction is printed next to its increment.** An increment in R² is
+direction-agnostic, so a signal that predicts the outcome backwards still adds
+explanatory power — and the compensation residual does exactly that against the
+pre-registered baseline. A table showing only the increment would report that as
+a success.
+
+Usage:
+    python -m src.evaluation.report
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+
+from src.utils.config import Config, load_config
+from src.utils.logging import get_logger
+
+log = get_logger(__name__)
+
+VERDICT_MARK = {"PASS": "✅", "WEAK": "⚠️", "FAIL": "❌", "NOT SCOREABLE": "—"}
+
+
+def _f(value, digits: int = 4, dash: str = "—") -> str:
+    if value is None:
+        return dash
+    if isinstance(value, float):
+        return f"{value:+.{digits}f}" if digits <= 4 else f"{value:.{digits}f}"
+    return str(value)
+
+
+def _plain(value, digits: int = 3, dash: str = "—") -> str:
+    return dash if value is None else (f"{value:.{digits}f}"
+                                       if isinstance(value, float) else str(value))
+
+
+# --------------------------------------------------------------------------
+
+def signal_section(signal: dict) -> list[str]:
+    L = [
+        "## 1. The undervaluation signal (METHODOLOGY §17.1, brief §31)",
+        "",
+        "The test is **nested**: every comparison is against a model that already "
+        "knows the player's price. An increment here is what performance-implied "
+        "price adds *beyond* what the player already costs, which is what the "
+        "gate question means by \"beyond pick cheap players\".",
+        "",
+        f"_{signal['family_note']}_",
+        "",
+        "**Baseline:** " + ", ".join(f"`{c}`" for c in signal["price_baseline"]["columns"])
+        + ", each with a missingness indicator. "
+        + signal["price_baseline"]["note"],
+        "",
+    ]
+
+    for baseline, title, preamble in (
+        ("price", "1.1 Against the price alone — the pre-registered test",
+         "These are the §17.1 verdicts. Nothing below re-specifies them."),
+        ("price_and_age", "1.2 Against price **and age** — a post-hoc diagnostic",
+         "Added after the §17.1 results, and labelled post-hoc because it was. "
+         "The compensation residual cleared §17.1 with its coefficient pointing "
+         "the *wrong way* in every fold, and age is the obvious mechanism: MLS "
+         "pays veterans more, so a young player's performance-implied "
+         "compensation is low, his residual is high, and young players "
+         "appreciate. This asks what is left once the baseline knows his age."),
+    ):
+        rows = [c for c in signal["comparisons"]
+                if c["family"] == "linear" and c["baseline"] == baseline]
+        L += [f"### {title}", "", preamble, "",
+              "| Signal | Outcome | Metric | Price only | + signal | Increment | "
+              "Folds + | Verdict | Direction |",
+              "| --- | --- | :---: | ---: | ---: | ---: | :---: | :---: | :---: |"]
+        for c in rows:
+            mark = VERDICT_MARK.get(c["verdict"], "")
+            material = "" if c["material"] else " ·immaterial"
+            L.append(
+                f"| `{c['signal']}` | {c['outcome_label']} | {c['metric'].upper()} "
+                f"| {_plain(c['mean_price_only'], 4)} "
+                f"| {_plain((c['mean_price_only'] or 0) + (c['mean_increment'] or 0), 4)} "
+                f"| **{_f(c['mean_increment'])}** "
+                f"| {c['folds_positive']}/{c['folds_scored']} "
+                f"| {mark} {c['verdict']}{material} "
+                f"| {c['coefficient_signs_match_theory'] or '—'} |")
+        L += ["", "*Direction* counts the folds whose fitted coefficient has the "
+              "sign the undervaluation story predicts. A signal can add "
+              "explanatory power while pointing the wrong way, and that column "
+              "is the only place the difference shows.", ""]
+
+    t1 = signal["track_1"]
+    L += [
+        "### 1.3 §17.2 — is Track 1 a product or a control?",
+        "",
+        f"**Signals tested:** {', '.join('`' + s + '`' for s in t1['signals_tested'])} "
+        f"over {t1['comparisons']} pre-registered comparisons.",
+        "",
+        f"**Comparisons reaching PASS:** "
+        + (", ".join(f"`{p}`" for p in t1["passing"]) if t1["passing"] else "none"),
+        "",
+        f"**Verdict: Track 1 is a "
+        f"{'CONTROL' if t1['track_1_is_a_control'] else 'PRODUCT'}.**",
+        "",
+        t1["consequence"],
+        "",
+    ]
+    return L
+
+
+def backtest_section(bt: dict) -> list[str]:
+    L = [
+        "## 2. The historical backtest (brief §29)",
+        "",
+        f"A club fills **{bt['top_n']} slots** before each season from the players "
+        f"it could see at that prediction date, and the outcomes two years later "
+        f"are counted. Seasons {bt['seasons'][0]}–{bt['seasons'][-1]}.",
+        "",
+        "**No return on investment is claimed anywhere here.** " + bt["budget"]["note"],
+        "",
+    ]
+    for key, title in (("top_n_only", "2.1 Top 20, unconstrained"),
+                       ("budget_constrained", "2.2 Top 20 within the compensation budget")):
+        block = bt["strategies"][key]
+        ordered = sorted(block.items(),
+                         key=lambda kv: -(kv[1]["pooled"].get(
+                             "median_log_mv_growth_mean") or -99))
+        L += [f"### {title}", "",
+              "| Strategy | Median log MV growth | Breakout | Sale | Share that fell "
+              "| **Scoreable** | Top-1 share | Mean age | n |",
+              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+        for name, res in ordered:
+            if not res.get("ran"):
+                L.append(f"| `{name}` | _did not run — {res['pooled'].get('error', '')}_ "
+                         "| | | | | | | |")
+                continue
+            p = res["pooled"]
+            L.append(
+                f"| `{name}` | **{_f(p.get('median_log_mv_growth_mean'), 3)}** "
+                f"| {_plain(p.get('breakout_rate_mean'))} "
+                f"| {_plain(p.get('sale_rate_mean'))} "
+                f"| {_plain(p.get('share_that_fell_mean'), 2)} "
+                f"| **{_plain(p.get('scoreable_growth_mean'), 2)}** "
+                f"| {_plain(p.get('top_contributor_share_mean'), 2)} "
+                f"| {_plain(p.get('mean_age_mean'), 1)} "
+                f"| {res.get('mean_selected')} |")
+        L += ["", "**Scoreable** is the share of the selected portfolio whose "
+              "market-value outcome exists at all. §17.4 puts it in this table "
+              "rather than a separate one: a strategy that selects "
+              "well-tracked players is measured on a different population from "
+              "one that does not, and the difference would otherwise read as "
+              "skill.", ""]
+
+    block = bt["strategies"]["top_n_only"]
+    ordered = sorted(block.items(),
+                     key=lambda kv: -(kv[1]["pooled"].get(
+                         "simulated_value_creation_eur_mean") or -1e18))
+    L += ["### 2.3 Simulated value creation (brief §29)", "",
+          "The change in a third party's valuation across the two years, summed "
+          "over the selected portfolio and averaged across seasons. **It is "
+          "called simulated because it is not a return**: no acquisition fee "
+          "was observed, nothing was bought, and no cost was netted off. Brief "
+          "§29 forbids an ROI claim without observable acquisition costs, and "
+          "this project does not have them.",
+          "",
+          "The concentration column is the reason the total is not the "
+          "headline: a portfolio whose gain is one player is a portfolio that "
+          "got lucky once.",
+          "",
+          "| Strategy | Simulated value creation | Median change per player | "
+          "Top-1 share of gains | Portfolio compensation |",
+          "| --- | ---: | ---: | ---: | ---: |"]
+    for name, res in ordered:
+        if not res.get("ran"):
+            continue
+        p_ = res["pooled"]
+        created = p_.get("simulated_value_creation_eur_mean")
+        L.append(
+            f"| `{name}` | "
+            + (f"€{created:,.0f}" if created is not None else "—")
+            + " | "
+            + (f"€{p_['median_value_change_eur_mean']:,.0f}"
+               if p_.get("median_value_change_eur_mean") is not None else "—")
+            + f" | {_plain(p_.get('top_contributor_share_mean'), 2)} | "
+            + (f"${p_['total_compensation_usd_mean']:,.0f}"
+               if p_.get("total_compensation_usd_mean") is not None else "—")
+            + " |")
+    L += [""]
+
+    L += ["### 2.4 Bootstrap intervals on the headline outcome (brief §34)", "",
+          "| Strategy | Median log MV growth | 95% interval |",
+          "| --- | ---: | :---: |"]
+    for name, b in bt["bootstrap"].items():
+        if not b.get("usable"):
+            continue
+        L.append(f"| `{name}` | {_f(b['point'], 3)} "
+                 f"| [{_f(b['ci_low'], 3)}, {_f(b['ci_high'], 3)}] |")
+    first = next((b for b in bt["bootstrap"].values() if b.get("usable")), None)
+    if first:
+        L += ["", f"_{first['note']}_", ""]
+    return L
+
+
+def opportunity_section(op: dict) -> list[str]:
+    L = [
+        "## 3. The Opportunity Score (brief §30, METHODOLOGY §17.3)",
+        "",
+        f"**{op['formulation']}**",
+        "",
+        "### 3.1 Components, each labelled as brief §30 requires",
+        "",
+        "| Component | Weight | Provenance | Direction | Needs a market value? | Note |",
+        "| --- | ---: | :---: | --- | :---: | --- |",
+    ]
+    for c in op["components"]:
+        L.append(f"| {c['label']} | {_plain(c['weight'], 2)} | **{c['provenance']}** "
+                 f"| {c['direction']} | {'yes' if c['requires_market_value'] else 'no'} "
+                 f"| {c['note']} |")
+
+    L += ["", "### 3.2 Who can be scored, and who cannot", "",
+          "Three of the five components need a market value. The score is "
+          "therefore computable for a **non-random majority** of the "
+          "population, and the players it cannot score are systematically "
+          "cheaper.", "",
+          "| Season | Population | Full score covers | ASA-only covers | "
+          "Mean comp, scoreable | Mean comp, unscoreable |",
+          "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    for row in op["coverage"]["by_season"]:
+        L.append(
+            f"| {row['season']} | {row['population']} "
+            f"| {100 * row.get('scoreable_opportunity_score', 0):.0f}% "
+            f"| {100 * row.get('scoreable_opportunity_score_asa_only', 0):.0f}% "
+            f"| ${row.get('mean_guaranteed_compensation_scoreable', 0):,.0f} "
+            f"| ${row.get('mean_guaranteed_compensation_unscoreable', 0):,.0f} |")
+
+    L += ["", "### 3.3 Do the components say different things?", "",
+          "| Component A | Component B | Spearman |",
+          "| --- | --- | ---: |"]
+    for row in op["component_correlations"][:6]:
+        L.append(f"| `{row['a']}` | `{row['b']}` | {_plain(row['spearman'], 3)} |")
+    L += ["", "A composite whose components correlate strongly is one component "
+          "with a committee, and the weighting is then decoration.", ""]
+    return L
+
+
+def robustness_section(rb: dict) -> list[str]:
+    v = rb["verdict"]
+    L = [
+        "## 4. Robustness and stability (brief §34, §48, METHODOLOGY §17.5)",
+        "",
+        f"**Verdict: {v['state']}.** {v['consequence']}",
+        "",
+        f"Thresholds set in advance: unstable below "
+        f"{v['thresholds']['unstable_below']}, qualified below "
+        f"{v['thresholds']['qualified_below']}.",
+        "",
+        f"**{v['split_note']}**",
+        "",
+        "| Specification family | Mean top-N overlap | State |",
+        "| --- | ---: | --- |",
+    ] + [
+        f"| {name.replace('_', ' ')} | {_plain(f['mean_overlap'], 3)} | {f['state']} |"
+        for name, f in v.get("by_family", {}).items()
+    ] + [
+        "",
+        f"### 4.1 Top-{rb['top_n']} overlap under alternative weightings",
+        "",
+        "| Specification | Mean overlap with the default |",
+        "| --- | ---: |",
+    ]
+    for row in rb["weighting"]["comparisons"]:
+        L.append(f"| `{row['specification']}` | {_plain(row['mean_overlap'], 3)} |")
+
+    L += ["", f"### 4.2 Top-{rb['top_n']} overlap under input perturbation", "",
+          f"_{rb['seed']['note']}_", "",
+          "| Seed | Mean overlap |", "| --- | ---: |"]
+    for row in rb["seed"]["comparisons"]:
+        L.append(f"| {row['seed']} | {_plain(row['mean_overlap'], 3)} |")
+
+    pw = rb["prospective_weighting"]
+    L += ["", "### 4.3 Choosing the weighting without using the answer", "",
+          "Picking the winning formulation from §2's table would be choosing a "
+          "specification on the only test set this project has. This selects "
+          "prospectively instead — before each season, use whichever "
+          "formulation had the best outcome on the seasons already finished.",
+          "",
+          "| | Mean median log MV growth |", "| --- | ---: |",
+          f"| Chosen forward-only, {pw['folds_scored']} folds "
+          f"| {_f(pw['prospective_mean'], 3)} |",
+          f"| The fixed default weighting | {_f(pw['fixed_default_mean'], 3)} |",
+          f"| Best in hindsight — achievable by nobody "
+          f"| {_f(pw['best_in_hindsight_mean'], 3)} |",
+          "", f"_{pw['note']}_", ""]
+
+    L += ["### 4.4 Alternative breakout thresholds", "",
+          "2× is a transparent choice rather than a fitted one, so this is where "
+          "the inspection happens.", "",
+          "| Multiple | Population rate | Opportunity Score | `cheapest` | `youngest` |",
+          "| ---: | ---: | ---: | ---: | ---: |"]
+    for row in rb["breakout_threshold"]["by_multiple"]:
+        L.append(f"| {row['multiple']}× | {_plain(row.get('population_rate'))} "
+                 f"| {_plain(row.get('opportunity_score_rate'))} "
+                 f"| {_plain(row.get('cheapest_rate'))} "
+                 f"| {_plain(row.get('youngest_rate'))} |")
+
+    L += ["", "### 4.5 Stability across the population (brief §48)", "",
+          "Rank correlation between the Opportunity Score and observed "
+          "market-value growth, within each subgroup. A model can be useful "
+          "overall and useless for centre-backs, and a pooled number cannot "
+          "show that.", ""]
+    for axis, block in rb["subgroups"].items():
+        negative = block["groups_with_negative_association"]
+        L += [f"**{axis.replace('_', ' ')}** — Spearman from "
+              f"{_plain(block['min'])} to {_plain(block['max'])}, spread "
+              f"{_plain(block['spread'])}"
+              + (f". **Negative in: {', '.join(negative)}**" if negative else
+                 ". Positive in every group.") ,
+              "",
+              "| Group | n scoreable | n total | Spearman | Median growth |",
+              "| --- | ---: | ---: | ---: | ---: |"]
+        for row in block["by_group"]:
+            L.append(f"| {row['group']} | {row['n_scoreable']} | {row['n_total']} "
+                     f"| {_plain(row['spearman_score_vs_growth'])}"
+                     f"{'' if row['reliable'] else ' _(n<30)_'} "
+                     f"| {_f(row['median_growth'], 3)} |")
+        L.append("")
+    return L
+
+
+def render(signal: dict, bt: dict, op: dict, rb: dict) -> str:
+    L = [
+        "# Phase 6 — Business Evaluation, Undervaluation Signal, Opportunity Score",
+        "",
+        f"Generated: {signal['generated_at']}",
+        "",
+        "**Gate question: does the signal add information beyond \"pick cheap "
+        "players\"?**",
+        "",
+        "Every figure here is out-of-sample. Models are fitted on seasons "
+        "strictly before the row's own and predict on the whole eligible "
+        "population of the test season, not on the labelled subset — because a "
+        "club at the prediction date cannot filter on an outcome two years "
+        "away, and whether an outcome later gets recorded is correlated with "
+        "the outcome itself.",
+        "",
+        "Verdicts are the ones pre-registered in METHODOLOGY §17, before any of "
+        "this code existed. Where a diagnostic was added afterwards it is "
+        "labelled post-hoc in its own heading.",
+        "",
+        "---",
+        "",
+    ]
+    L += signal_section(signal) + ["---", ""]
+    L += backtest_section(bt) + ["---", ""]
+    L += opportunity_section(op) + ["---", ""]
+    L += robustness_section(rb)
+    L += [
+        "---",
+        "",
+        "Reproduce with `python -m src.evaluation.oos`, "
+        "`python -m src.evaluation.undervaluation`, "
+        "`python -m src.evaluation.opportunity`, "
+        "`python -m src.evaluation.backtest`, "
+        "`python -m src.evaluation.robustness` and "
+        "`python -m src.evaluation.report`. Nothing in this document is "
+        "transcribed by hand.",
+        "",
+    ]
+    return "\n".join(L)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--config", default=None)
+    a = ap.parse_args()
+    cfg = load_config(a.config)
+    reports = cfg.path("reports")
+
+    def read(name: str) -> dict:
+        path = reports / name
+        if not path.exists():
+            raise SystemExit(f"{name} missing -- run the Phase 6 modules first")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    out = reports / "business_evaluation.md"
+    out.write_text(render(read("undervaluation_signal.json"),
+                          read("backtest.json"),
+                          read("opportunity_score.json"),
+                          read("robustness.json")), encoding="utf-8")
+    log.info("wrote %s", out)
+
+
+if __name__ == "__main__":
+    main()
