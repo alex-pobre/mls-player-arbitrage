@@ -855,10 +855,10 @@ fitted per fold.
 
 | Model | R² mean | Range | vs bar | Beats bar |
 | --- | ---: | --- | ---: | --- |
-| LightGBM | **0.714** | 0.694–0.754 | **+0.106** | **5/5 ✅** |
+| LightGBM | **0.715** | 0.686–0.755 | **+0.107** | **5/5 ✅** |
 | `salary_at_prediction_date_fitted` (the bar) | 0.608 | 0.566–0.683 | — | — |
-| Elastic net | 0.604 | 0.564–0.632 | −0.004 | 2/5 ❌ |
-| Ridge | 0.601 | 0.566–0.662 | −0.007 | 2/5 ❌ |
+| Elastic net | 0.588 | 0.531–0.651 | −0.019 | 2/5 ❌ |
+| Ridge | 0.579 | 0.478–0.664 | −0.029 | 2/5 ❌ |
 
 **Only the gradient-boosted model clears the bar. Both linear models fail it**,
 and they fail it narrowly enough that "roughly as good as one variable" is the
@@ -868,7 +868,7 @@ linear model cannot add to that relationship.
 
 **The margin against the 0.087 reference.** §15.1 named 0.087 — what salary adds
 over performance on the market-value target — as the reference point. LightGBM's
-entire margin over the naive baseline is **+0.106**, the same order of magnitude.
+entire margin over the naive baseline is **+0.107**, the same order of magnitude.
 The honest reading: the model adds real information beyond the player's current
 price, and the amount it adds is comparable to the quantity §10 identified as
 largely mechanical. It is not a large margin, and it should not be described as
@@ -885,8 +885,8 @@ strong forms of "the naive baseline" is visible rather than assumed.
 
 | Target | Bar | Best | Margin | Folds |
 | --- | ---: | ---: | ---: | --- |
-| Track 2 — market value T+2 (R²) | 0.361 | **0.641** | +0.280 | 5/5 ✅ |
-| Any fee-bearing sale T+2 (AUC) | 0.702 | **0.772** | +0.071 | 5/5 ✅ |
+| Track 2 — market value T+2 (R²) | 0.361 | **0.638** | +0.277 | 5/5 ✅ |
+| Any fee-bearing sale T+2 (AUC) | 0.702 | **0.775** | +0.074 | 5/5 ✅ |
 
 Track 2's bar is much weaker than Track 1's — 0.361 against 0.608 — because a
 Transfermarkt valuation is less persistent than a salary. Two seasons on, what a
@@ -932,10 +932,15 @@ Ablation removes a feature group and re-scores. *Loss* is what the removal costs
 
 | Group removed | Track 1 loss | Track 2 loss | Classifier loss |
 | --- | ---: | ---: | ---: |
-| `monetary` | **0.265** | 0.089 | 0.003 |
-| `age` | 0.014 | **0.118** | 0.019 |
-| `transfermarkt_presence` | — | 0.014 | **0.047** |
-| everything else | ≤0.004 | ≤0.011 | ≤0.000 |
+| `monetary` | **0.266** | 0.085 | 0.009 |
+| `age` | 0.013 | **0.113** | 0.022 |
+| `transfermarkt_presence` | — | 0.023 | **0.047** |
+| everything else | ≤0.006 | ≤0.016 | ≤0.007 |
+
+The `monetary` block **alone** scores 0.670 on Track 1 against a full model of
+0.715 — 94% of the model from one family of features, and 10% more than the
+single-variable bar. Everything else in the matrix is worth about 0.045 of R²
+between them.
 
 **The three targets are three different problems.** Track 1 is compensation
 predicting compensation and almost nothing else matters. Track 2 is led by
@@ -954,9 +959,11 @@ a feature; separate means one model per position.
 | --- | --- | --- | --- |
 | Track 1 | CB (528), FB (528), W (479) | 0/5, 0/5, 0/5 | DM 334, ST 330, CM 266, AM 123 |
 | Track 2 | CB (409) | 0/5 | W 392, FB 346, ST 234, DM 219, CM 205, AM 125 |
-| Classifier | CB (552), W (474), FB (435) | 0/5, 1/5, 1/4 | ST 347, DM 285, CM 265, AM 160 |
+| Classifier | CB (552), W (474), FB (435) | 1/5, 0/5, 2/4 | ST 347, DM 285, CM 265, AM 160 |
 
-**The pooled model wins everywhere it was tested**, by 0.03–0.13. Brief §23 asks
+**The pooled model wins on every target and every position on average**, by
+0.03–0.13, and separate models take a minority of individual folds only on the
+classifier's centre-back and full-back slices. Brief §23 asks
 for the comparison to be made empirically and warns against assuming
 position-specific models are better; it was, and they are not. Sharing strength
 across positions beats fitting each one alone at these sample sizes, and
@@ -971,21 +978,61 @@ response is to report that rather than to pool.
 
 ### 16.6 Multicollinearity (brief §19)
 
-21–22 feature pairs correlate at or above 0.90; 13–37 features carry a variance
-inflation factor at or above 10, depending on target. This does not bias
+18 feature pairs correlate at or above 0.90 and 11–12 features carry a variance
+inflation factor at or above 10, after the exact duplicates described in §16.7
+were removed. Before that removal the worst was **1.5 × 10¹⁵** — a singular
+correlation matrix, which is what two identical columns produce. The worst
+remaining is 118, on `minutes_played`.
+
+The concrete consequence, measured: dropping `age_squared` moves the
+coefficient on `age_at_prediction_date` from +0.586 to −0.010, **a sign flip**.
+Whatever that coefficient was, it was not age's effect. This does not bias
 predictions and it is not leakage. It destroys the **interpretation** — a
 coefficient with a VIF of 40 is not that feature's effect, and brief §28's
 explainability work has to account for that rather than print a coefficient
 table. Phase 4's collinearity pre-scan meant this arrived as a list rather than
 a surprise.
 
-### 16.7 A dependence that is reported, not removed
+### 16.7 Two faults the modelling found in the feature layer
+
+Building a model on the panel is itself a test of the panel, and it failed twice.
+
+**`salary_season` was in the design matrix.** It correlates with `season` at
+1.000, and `season` had been excluded on the stated grounds that a model given a
+season number will extrapolate a time trend it cannot validate. Excluding one
+and leaving the other was that rule with a hole in it, and under rolling-origin
+validation the hole is not harmless: every test row lies beyond the range any
+split on it was learned on. `salary_season_lag` and
+`salary_is_for_feature_season` carry the same information *relative to T*, which
+is what a model should see.
+
+**Pairs of exactly identical columns reached the design matrix** —
+`age_at_prediction_date` ~ `age_at_league_year_end` and `n_teams` ~
+`multi_club_season`. Phase 4's collinearity pre-scan missed them because it
+compared only the columns *it created* and never compared those with the ones
+carried forward from the panel. The scan is now widened at both ends, and the
+design drops exact duplicates with the partner named in the reason.
+
+The panel may legitimately carry both age conventions — the U22 rule needs the
+League Year one specifically — so the rule is not "never two identical columns"
+but **"never two identical columns in a model"**.
+
+**Removing all of them changed the results very little**, which is the point of
+checking rather than assuming: LightGBM moved 0.7135 → 0.7145 on Track 1,
+0.6410 → 0.6382 on Track 2, and 0.7724 → 0.7754 on the classifier. The linear
+models lost ground (ridge 0.601 → 0.579), which is what should happen when a
+penalty stops being able to split weight across two copies of age.
+
+### 16.8 A dependence that is reported, not removed
 
 A player appears in several seasons, so the same player can be in a training
 fold and a test fold in different years. That is temporally legitimate — it is
 predicting his future from his past — but it makes fold errors correlated within
-a player, so a fold's standard error is optimistic. The share of each test fold
-already seen in training is reported per fold in `model_results.json`. The
+a player, so a fold's standard error is optimistic. **68–72% of the average test
+fold is a player the training folds have already seen** — 72% on Track 1
+(69–76% across individual folds), 68% on Track 2, 69% on the classifier. That is
+a large share, it is reported per fold in `model_results.json`, and it means the
+fold-to-fold spread understates real uncertainty rather than bounding it. The
 alternative, dropping repeat players, would discard the repeated-measures
 structure that makes the panel a panel.
 

@@ -105,13 +105,13 @@ Hyperparameters chosen inside each training fold. Full per-fold tables in
 
 | Target | Naive bar | Best model | Margin | Beats bar |
 | --- | ---: | ---: | ---: | --- |
-| Compensation at T+2 (R²) | 0.608 | **0.714** LightGBM | +0.106 | 5/5 folds |
-| Market value at T+2 (R²) | 0.361 | **0.641** LightGBM | +0.280 | 5/5 folds |
-| Any fee-bearing sale, 2 years (AUC) | 0.702 | **0.772** LightGBM | +0.071 | 5/5 folds |
+| Compensation at T+2 (R²) | 0.608 | **0.715** LightGBM | +0.107 | 5/5 folds |
+| Market value at T+2 (R²) | 0.361 | **0.638** LightGBM | +0.277 | 5/5 folds |
+| Any fee-bearing sale, 2 years (AUC) | 0.702 | **0.775** LightGBM | +0.074 | 5/5 folds |
 
-**Regularised linear models do not clear the Track 1 bar** — ridge 0.601 and
-elastic net 0.604 against a bar of 0.608, beating it in 2 of 5 folds. On that
-target an 85-feature linear model is worth about what one variable is worth,
+**Regularised linear models do not clear the Track 1 bar** — ridge 0.579 and
+elastic net 0.588 against a bar of 0.608, beating it in 2 of 5 folds. On that
+target an 83-feature linear model is worth slightly less than one variable,
 which is what DISCOVERY §8.2 predicted from compensation's mechanical
 persistence.
 
@@ -120,7 +120,7 @@ covers 79.6% at a nominal 80% and 90.0% at 90%; Track 2 covers 76.8% and 88.2%.
 A calibrated 90% interval on Track 1 spans a factor of **4.5** — for a $500k
 player, roughly $240k to $1.1m. Honest, and not precise. Say both.
 
-**The classifier's probabilities are not calibrated.** AUC 0.772 means the
+**The classifier's probabilities are not calibrated.** AUC 0.775 means the
 ordering is good; Brier skill of +0.042 over the base rate and calibration gaps
 to 26pp mean the numbers attached to that ordering are not probabilities.
 Isotonic recalibration halves the gap and leaves the ranking untouched. **Use it

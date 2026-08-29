@@ -109,12 +109,12 @@ pre-registered bar.
 
 | Target | Naive bar | LightGBM | Margin | Folds beaten |
 | --- | ---: | ---: | ---: | --- |
-| Compensation at T+2 (R²) | 0.608 | **0.714** | +0.106 | 5/5 |
-| Market value at T+2 (R²) | 0.361 | **0.641** | +0.280 | 5/5 |
-| Any fee-bearing sale (AUC) | 0.702 | **0.772** | +0.071 | 5/5 |
+| Compensation at T+2 (R²) | 0.608 | **0.715** | +0.107 | 5/5 |
+| Market value at T+2 (R²) | 0.361 | **0.638** | +0.277 | 5/5 |
+| Any fee-bearing sale (AUC) | 0.702 | **0.775** | +0.074 | 5/5 |
 
-Ridge and elastic net score 0.601 and 0.604 on compensation, against a bar of
-0.608 — an 85-feature linear model worth about what one variable is worth. That
+Ridge and elastic net score 0.579 and 0.588 on compensation, against a bar of
+0.608 — an 83-feature linear model worth slightly LESS than one variable. That
 is the result DISCOVERY §8.2 predicted before any model existed, and it is
 reported as a failure of those families rather than smoothed into an average.
 
