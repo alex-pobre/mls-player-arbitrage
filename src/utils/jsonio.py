@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -105,3 +106,122 @@ def write(obj: Any, path: str | Path, **kwargs) -> Path:
     p = Path(path)
     p.write_text(dumps(obj, **kwargs), encoding="utf-8")
     return p
+
+
+# --------------------------------------------------------------------------
+# the detector for the CLASS, rather than for the instance
+# --------------------------------------------------------------------------
+#
+# `sanitise` above prevents the fault at the point of writing. That is the fix.
+# What follows is the check that the fix held -- run over the documents on disk
+# rather than over the code, because the fault produced no exception and no
+# warning, and the only place it was ever visible was in the finished document.
+#
+# The Phase 5 gate response asked for exactly this: a test for the class, and a
+# data-quality check that fails loudly when a field that should be a boolean is
+# a string. Two rules, deliberately different in kind:
+#
+#   1. VALUE-BASED, and needs no schema. A string that IS a stringified scalar
+#      is a defect wherever it appears, under any key. This is the rule that
+#      would have caught `"False"` in a field nobody had thought to declare.
+#   2. SCHEMA-BASED, and needs no guesswork. A field NAMED here must hold a
+#      boolean or null. Nothing else about it is inferred.
+#
+# An earlier draft of rule 2 guessed at boolean fields from substrings in the
+# key -- `beats_`, `_is_`, `tested` -- and flagged 36 legitimate strings in the
+# Phase 5 documents: `"0/5"` under `beats_baseline_in_folds`, which is a tally,
+# and `"334 rows is below the pre-set 400-row threshold"` under
+# `reason_not_tested`, which is prose. A check with that false-positive rate
+# gets switched off, and a check that is switched off is not a check. So the
+# boolean fields are declared, and adding one is a visible line of diff.
+
+# Strings that are almost certainly a scalar that went through ``str()``.
+# "False" is the one that inverted a conclusion; the rest are the same accident
+# with a different scalar, and every one of them is truthy.
+STRINGIFIED_SCALARS = frozenset({
+    "True", "False", "None", "nan", "NaN", "NAN", "inf", "-inf",
+    "Infinity", "-Infinity", "np.True_", "np.False_", "<NA>", "NaT",
+})
+
+# Fields that MUST hold a boolean or null. Declared, not inferred.
+# `trend_survives` is the field that failed; the rest are its neighbours -- every
+# other verdict in this project that a reader would write `if x[...]:` against.
+BOOLEAN_FIELDS = frozenset({
+    # src/models/validation.py
+    "trend_survives", "trend_is_material", "applicable", "always_same_sign",
+    "reliable",
+    # src/models/uncertainty.py
+    "calibrated", "on_target", "usable",
+    # src/models/train.py
+    "beats_baseline_in_every_fold",
+    # src/models/diagnostics.py
+    "sign_flips", "matrix_singular", "separate_model_tested",
+    # src/data/quality.py
+    "blocking", "overlay_enabled",
+    # src/evaluation/ -- Phase 6
+    "material", "passes", "beats_price_only_in_every_fold",
+    "composition_matched", "is_stable", "uses_calibrated_probability",
+})
+
+
+# Tokens a JSON document may not contain outside a string. Python writes these
+# when `allow_nan` is left at its default, which `jsonio.dumps` overrides.
+_BARE_NON_JSON_LITERAL = re.compile(r'(?<![\w"])(NaN|-?Infinity)(?![\w"])')
+
+def find_stringified_scalars(obj: Any, path: str = "$") -> list[dict]:
+    """Every place in a decoded document where a scalar arrived as a string.
+
+    Returns one record per finding, with the JSON path, so a failure names the
+    field rather than the file. An empty list is the passing state.
+    """
+    found: list[dict] = []
+
+    def walk(node: Any, here: str, key: str | None) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                walk(v, f"{here}.{k}", str(k))
+            return
+        if isinstance(node, (list, tuple)):
+            for i, v in enumerate(node):
+                walk(v, f"{here}[{i}]", key)
+            return
+        if isinstance(node, str) and node in STRINGIFIED_SCALARS:
+            found.append({"path": here, "value": node,
+                          "reason": "a scalar reached the document as a string"})
+        elif key in BOOLEAN_FIELDS and not isinstance(node, bool) and node is not None:
+            found.append({"path": here, "value": node,
+                          "reason": f"`{key}` is declared boolean and holds "
+                                    f"{type(node).__name__}"})
+
+    walk(obj, path, None)
+    return found
+
+
+def audit_document(path: str | Path) -> list[dict]:
+    """Run :func:`find_stringified_scalars` over a JSON file on disk.
+
+    Used by data-quality check DQ-022, which fails the pipeline loudly if any
+    generated results document contains a verdict that is not a verdict.
+    """
+    p = Path(path)
+    try:
+        text = p.read_text(encoding="utf-8")
+        payload = json.loads(text)
+    except (OSError, json.JSONDecodeError) as exc:
+        return [{"path": "$", "value": str(exc), "reason": "document unreadable",
+                 "document": p.name}]
+
+    findings = find_stringified_scalars(payload)
+
+    # The same accident with the other half of the numpy scalars. `numpy.float64`
+    # IS a float subclass, so it never reaches a `default=` hook and is never
+    # stringified -- it goes straight through the encoder, and a NaN among them
+    # is written as the bare token `NaN`. That is not JSON: Python's own
+    # `json.loads` accepts it, and a strict reader anywhere else does not. It
+    # leaves no string to find, so the structural rules above cannot see it and
+    # the raw text is the only place it shows.
+    for token in _BARE_NON_JSON_LITERAL.findall(text):
+        findings.append({"path": "$", "value": token,
+                         "reason": f"the bare token `{token}` is not JSON; the "
+                                   f"writer allowed a non-finite float through"})
+    return [{**f, "document": p.name} for f in findings]

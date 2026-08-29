@@ -9,14 +9,21 @@ is why each has a test.
 
 from __future__ import annotations
 
+import ast
 import json
+import tempfile
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from src.data import quality
 from src.models import baselines, design, validation
+from src.utils.config import Config
 from src.utils import jsonio
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 # --------------------------------------------------------------------------
@@ -358,3 +365,165 @@ class TestCompositionShift:
         drift = out["drift"]["minutes_played"]
         assert drift["smd_last"] > drift["smd_first"]
         assert drift["range"] > 0.1
+
+
+# --------------------------------------------------------------------------
+# the same fault, tested as a CLASS rather than as an instance
+# --------------------------------------------------------------------------
+
+def tmp_json(payload: dict, *, allow_nan: bool = False) -> Path:
+    """Write a document to a temporary file and return its path."""
+    p = Path(tempfile.mkdtemp()) / "document.json"
+    p.write_text(json.dumps(payload, allow_nan=allow_nan), encoding="utf-8")
+    return p
+
+
+def _quality_report_over(documents: dict[str, dict]) -> "quality.QualityReport":
+    """Run DQ-022 against a reports directory containing exactly `documents`.
+
+    Paths in `Config.path` are resolved as `project_root() / rel`, and joining
+    an absolute path discards the left side -- so absolute paths here point the
+    check at a scratch directory without touching the repository's own.
+    """
+    root = Path(tempfile.mkdtemp())
+    for name, payload in documents.items():
+        (root / name).write_text(json.dumps(payload), encoding="utf-8")
+    cfg = Config(raw={"paths": {"reports": str(root), "processed": str(root),
+                                "interim": str(root)}},
+                 source_path=Path("test"))
+    rep = quality.QualityReport(cfg)
+    quality.check_serialised_verdicts(cfg, rep)
+    return rep
+
+
+class TestNoScalarReachesASerialiserAsAString:
+    """The Phase 5 gate response asked for this specifically: the fix touched 15
+    call sites, and 15 fixed call sites is not a guarantee about the sixteenth.
+
+    Three rules, each catching what the others cannot -- the writer, the code,
+    and the documents on disk."""
+
+    def test_a_deeply_nested_numpy_scalar_is_converted_not_stringified(self) -> None:
+        """The instance was at depth 1. Nothing about the fault is shallow."""
+        payload = {"a": [{"b": {"c": [np.bool_(False), np.float64(2.0),
+                                      np.int64(7)]}}]}
+        back = json.loads(jsonio.dumps(payload))
+        leaves = back["a"][0]["b"]["c"]
+        assert leaves == [False, 2.0, 7]
+        assert all(not isinstance(v, str) for v in leaves)
+
+    def test_the_writer_leaves_no_stringified_scalar_anywhere(self) -> None:
+        """`sanitise` is the fix; this asserts the fix's output, not its code."""
+        payload = {"verdicts": {"trend_survives": np.bool_(False),
+                                "calibrated": np.bool_(True)},
+                   "values": np.array([np.float64("nan"), 1.0])}
+        assert jsonio.find_stringified_scalars(json.loads(jsonio.dumps(payload))) == []
+
+    def test_the_detector_catches_the_original_fault(self) -> None:
+        """`json.dumps(default=str)` on the exact structure that failed. If this
+        ever stops finding it, the detector has stopped working."""
+        corrupted = json.loads(json.dumps({"trend_survives": np.bool_(False)},
+                                          default=str))
+        assert corrupted["trend_survives"] == "False"
+        assert corrupted["trend_survives"], "the bug: a truthy value, silently"
+
+        found = jsonio.find_stringified_scalars(corrupted)
+        assert len(found) == 1
+        assert found[0]["path"] == "$.trend_survives"
+
+    def test_a_declared_boolean_field_holding_prose_is_caught(self) -> None:
+        """A verdict does not have to be the string "False" to be broken. The
+        value-based rule cannot see this one; the declared-field rule can."""
+        found = jsonio.find_stringified_scalars({"calibrated": "yes, mostly"})
+        assert len(found) == 1
+        assert "declared boolean" in found[0]["reason"]
+
+    def test_legitimate_strings_are_not_flagged(self) -> None:
+        """An earlier draft inferred boolean fields from substrings in the key
+        and flagged 36 real strings across the Phase 5 documents -- a tally
+        (`"0/5"`) and a sentence of prose. A check with that false-positive rate
+        gets switched off, and this is what stops it coming back."""
+        assert jsonio.find_stringified_scalars({
+            "beats_baseline_in_folds": "0/5",
+            "reason_not_tested": "334 rows is below the pre-set 400-row threshold",
+            "excluded_from_design": {"is_goalkeeper": "constant in scope"},
+            "note": "Pooled across folds whose base rates differ.",
+        }) == []
+
+    def test_no_module_writes_json_with_default_str(self) -> None:
+        """The code rule. `default=str` is the mechanism, and the fix was to
+        stop using it -- so a new module reintroducing it fails here rather
+        than in a document three phases later.
+
+        Parsed rather than grepped: three modules and this project's own
+        documentation quote `json.dumps(default=str)` while explaining the
+        fault, and a substring rule cannot tell an explanation from a call."""
+        offenders = []
+        for path in sorted((ROOT / "src").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                target = getattr(node.func, "attr", None)
+                if target not in ("dump", "dumps"):
+                    continue
+                for kw in node.keywords:
+                    if kw.arg == "default":
+                        offenders.append(
+                            f"{path.relative_to(ROOT)}:{node.lineno}")
+        assert offenders == [], (
+            f"a `default=` hook is how np.False_ became the truthy string "
+            f"'False': it fires for numpy.bool_ and never for numpy.float64, "
+            f"so half the scalars take a silent path. Use src.utils.jsonio "
+            f"instead. Offenders: {offenders}")
+
+
+class TestGeneratedDocumentsCarryNoStringifiedVerdict:
+    """The documents rule, run over what is actually on disk. The fault produced
+    no exception and no wrong number -- the only place it was ever visible was
+    in the finished document, so that is where this looks."""
+
+    @staticmethod
+    def _documents() -> list:
+        return (sorted((ROOT / "reports").glob("*.json"))
+                + sorted((ROOT / "data" / "processed").glob("_*.json"))
+                + sorted((ROOT / "data" / "interim").glob("_*.json")))
+
+    def test_every_generated_document_is_clean(self) -> None:
+        documents = self._documents()
+        if not documents:
+            pytest.skip("no generated documents; run the pipeline first")
+        findings = [f for d in documents for f in jsonio.audit_document(d)]
+        assert findings == [], (
+            f"{len(findings)} stringified verdict(s) in generated documents: "
+            f"{[(f['document'], f['path']) for f in findings[:5]]}")
+
+    def test_a_bare_nan_token_is_caught_even_though_it_leaves_no_string(self) -> None:
+        """The other half of the numpy scalars. `numpy.float64` IS a float
+        subclass, so it never reaches a `default=` hook and never becomes a
+        string -- a NaN among them is written as the bare token `NaN`, which
+        Python reads back and a strict reader rejects. No string, so the
+        structural rules cannot see it."""
+        bad = tmp_json({"x": float("nan")}, allow_nan=True)
+        findings = jsonio.audit_document(bad)
+        assert len(findings) == 1 and findings[0]["value"] == "NaN"
+
+    def test_dq_022_fails_loudly_on_a_corrupted_document(self) -> None:
+        """The check itself, run against a document carrying the original
+        fault. Asserting that the source contains a string would test the
+        spelling; this tests the behaviour, and that it BLOCKS."""
+        rep = _quality_report_over({"phase5_results.json":
+                                    {"trend_survives": "False"}})
+        result = next(r for r in rep.results if r.id == "DQ-022")
+        assert result.status == quality.FAIL
+        assert result.severity == quality.ERROR
+        assert result.blocking, (
+            "a WARNING here would be read past, which is how the fault "
+            "survived in the first place")
+        assert result.evidence["findings"][0]["path"] == "$.trend_survives"
+
+    def test_dq_022_passes_on_a_clean_document(self) -> None:
+        rep = _quality_report_over({"phase5_results.json":
+                                    {"trend_survives": False, "note": "0/5"}})
+        result = next(r for r in rep.results if r.id == "DQ-022")
+        assert result.status == quality.PASS and not result.blocking

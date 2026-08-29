@@ -437,6 +437,58 @@ def check_transfermarkt_coverage(cfg: Config, rep: QualityReport, metrics: dict)
     ))
 
 
+def check_serialised_verdicts(cfg: Config, rep: QualityReport) -> None:
+    """DQ-022 -- a verdict in a generated document must be a verdict.
+
+    The Phase 5 review found ``json.dumps(default=str)`` writing ``np.False_``
+    as the **string** ``"False"``. There is no falsy string, so a coverage
+    confound that had *failed* its check was rendered as one that had passed.
+    No exception, no warning, a plausible document, an inverted conclusion.
+
+    ``src/utils/jsonio`` fixed the writing. This checks the reading, which is a
+    different guarantee: it re-opens every results document this pipeline
+    generates and fails **loudly** if a declared-boolean field holds anything
+    but a boolean, or if any value anywhere is a stringified scalar.
+
+    ERROR severity on purpose. Every other safeguard in this project -- the
+    tests, the leakage audit, the reviews -- reads output that this fault
+    corrupts silently, so it is the one failure mode that survives them all. A
+    warning would be read past.
+    """
+    reports = cfg.path("reports")
+    documents = sorted(reports.glob("*.json"))
+    processed = cfg.path("processed")
+    documents += sorted(processed.glob("_*.json")) + sorted(cfg.path("interim").glob("_*.json"))
+
+    findings: list[dict] = []
+    for document in documents:
+        # This check's own output does not exist yet on this run, and the
+        # previous run's copy would be a stale verdict about stale data.
+        if document.name == "data_quality.json":
+            continue
+        findings.extend(jsonio.audit_document(document))
+
+    # The in-memory results too, before they are written. A CheckResult whose
+    # own `blocking` or `status` had the wrong type would otherwise be caught
+    # only on the next run, by which point the report has already been read.
+    for r in rep.results:
+        findings.extend(
+            {**f, "document": "this run's check results"}
+            for f in jsonio.find_stringified_scalars(asdict(r), f"$.{r.id}"))
+
+    rep.add(CheckResult(
+        "DQ-022", "No verdict serialised as a string", ERROR,
+        FAIL if findings else PASS, len(findings),
+        detail=(f"stringified verdicts found: "
+                f"{[f['path'] for f in findings[:5]]}" if findings else
+                f"{len(documents)} generated document(s) scanned; every "
+                f"declared-boolean field holds a boolean"),
+        evidence={"documents_scanned": [d.name for d in documents],
+                  "findings": findings[:20],
+                  "declared_boolean_fields": sorted(jsonio.BOOLEAN_FIELDS)},
+    ))
+
+
 # --------------------------------------------------------------------------
 # descriptive metrics
 # --------------------------------------------------------------------------
@@ -648,6 +700,7 @@ def run(cfg: Config) -> QualityReport:
     check_position_consistency(interim, rep)
     check_suspicious_changes(interim, rep)
     check_transfermarkt_coverage(cfg, rep, rep.metrics)
+    check_serialised_verdicts(cfg, rep)
 
     reports = cfg.path("reports")
     (reports / "data_quality.md").write_text(render_markdown(cfg, rep), encoding="utf-8")
