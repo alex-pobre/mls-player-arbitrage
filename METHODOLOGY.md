@@ -1445,6 +1445,118 @@ inside its top-20 and every top-20 inside its top-40.
 
 ---
 
+## 19. Phase 6b — post-hoc exploration, and what is recorded before it runs
+
+**Everything in Phase 6b is post-hoc and is labelled post-hoc wherever it
+appears.** §17 stands exactly as written. No result in this section replaces a
+pre-registered one, and no Phase 6 verdict is recomputed, softened or restated
+because of anything found here. Where a 6b result sits beside a Phase 6 result,
+the Phase 6 result is the one that carries the gate.
+
+The distinction matters more than usual here, because 6b is explicitly a search:
+brief §31 lists several candidate signals and Phase 6 tested essentially one, so
+this tries three more and two target specifications. A search that reports only
+its successes is not a search, it is a selection — hence the binding conditions
+in §19.4.
+
+### 19.1 What is being tried, and why it is not a re-specification
+
+**Part A — three further §31 signals.** Phase 6 tested residuals. These are
+conceptually different quantities, not variants of the same one:
+
+| Signal | What it measures | Why it is not a residual |
+| --- | --- | --- |
+| `trajectory_signal` | direction of change in production across consecutive seasons | The target is future appreciation; *improvement* is different information from *quality*, and a residual measures quality against a price |
+| `age_curve_deviation` | production relative to a position-specific ageing curve (brief §14) | Phase 6 found two-thirds of the compensation residual's increment was age. That is a result to build on, not only a nuisance to control away |
+| `playing_time_growth` | change in minutes and in share of available minutes | Role change is a club's revealed opinion, expressed before the market reprices |
+
+**Part B — a growth target for Track 1.** `log1p(guaranteed_compensation)` at
+T+2 is dominated by compensation at T. Contracts are sticky, so the model is
+largely predicting a number it already holds; that is why R² = 0.715 sits beside
+a modest margin over a one-variable baseline, and why 83 linear features lost to
+that variable. A growth target *removes* the mechanical persistence rather than
+asking the model to overcome it.
+
+Four specifications, all evaluated:
+
+1. `level` — the existing `target_log_comp_t2`, carried for comparison.
+2. `growth` — `log1p(comp_{T+2}) − log1p(comp_T)`.
+3. `growth_residual` — the residual from regressing T+2 compensation on T
+   compensation, **fitted on the training window only** per brief §24. Not the
+   same as (2): (2) fixes the slope at 1, this one fits it.
+4. `cohort_growth` — growth minus the median growth of players at the same age
+   and position, with **cohort medians computed on training seasons only**. This
+   strips league-wide inflation (relevant given the 2023 spending shift) and the
+   mechanical rises young players see regardless of merit, and it addresses the
+   age finding at the level of the target rather than fighting it as a feature.
+
+**Track 2's targets are not touched.** Market-value growth and any-fee transfer
+are already change-based or event-based; the binding constraint there is coverage
+and power, not target design.
+
+### 19.2 The expectation, recorded before the run
+
+**A growth target will very likely score a LOWER R² than 0.715, and that is the
+inflated number going away rather than a regression in quality.**
+
+This is written here, before any growth target has been fitted, precisely so a
+lower R² cannot be read as failure after the fact — and equally so that a
+*higher* one would be surprising enough to demand explanation. Three reasons to
+expect the fall:
+
+- a difference of two noisy quantities is noisier than either;
+- the persistent component that makes the level target easy is exactly what the
+  growth target subtracts;
+- the naive previous-salary baseline, which reaches 0.608 on the level target,
+  should collapse toward zero on growth **by construction** — so the comparison
+  the level target's R² was flattering itself against disappears too.
+
+**The quantity to compare across targets is therefore not R².** It is the margin
+over that target's own naive baseline, and whether the ordering it produces is
+useful in the backtest. A growth target scoring 0.15 against a baseline of 0.02
+is a better model than a level target scoring 0.715 against a baseline of 0.608,
+and this section is written now so that sentence cannot be accused of being
+written afterwards.
+
+### 19.3 Part C — the comparison is itself the finding
+
+The level and growth targets are reported **side by side, in their own
+subsection**, not as one number and a footnote. The comparison is what
+demonstrates *why* the level target flattered the model, and that demonstration
+is more informative than either number alone.
+
+### 19.4 Binding conditions on the exploration
+
+1. **Age is in the nested baseline from the start** — `price_and_age`, not price
+   alone with age added afterwards when a sign disappoints. The price-only
+   baseline is reported too, for continuity with §17.1, and is secondary here.
+2. **Direction is reported with every increment.** Phase 6's sign inversion is
+   exactly what an increment-only table hides, and three new signals are three
+   new chances to repeat it.
+3. **Every signal and every target is reported regardless of outcome.** If none
+   clears, that is the finding and it strengthens the Phase 6 conclusion rather
+   than weakening it.
+4. **No hyperparameter search and no model-class expansion.** The Phase 5 grid —
+   three alphas, two depths — is used unchanged. With three to five folds a
+   larger space fits the validation scheme, and Phase 5 established that the
+   binding constraint here is information rather than algorithm.
+5. **Anything tried appears in the write-up.** A specification tried and not
+   reported would make the exercise a selection, and would invalidate it.
+6. **The §17.1 verdict thresholds are reused unchanged** — PASS needs a positive
+   mean increment and positivity in at least 4 of 5 folds; below 0.01 is
+   immaterial. Reusing them means 6b cannot clear a bar Phase 6 could not.
+
+### 19.5 What a null result here would mean
+
+If none of the three signals clears and the growth target does not improve the
+margin, the conclusion is **not** that the exploration failed. It is that the
+Phase 6 finding — the signal is weak, direction-ambiguous and substantially
+age — survives a deliberate attempt to find something better, which is a
+stronger statement than the Phase 6 result alone. That reading is recorded here,
+before the result, so it is available whichever way the numbers fall.
+
+---
+
 ## Reproduction
 
 ```

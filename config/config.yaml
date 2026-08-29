@@ -592,3 +592,55 @@ evaluation:
     age_band_bounds: [23, 26, 29]
     compensation_tier_bounds: [100000, 250000, 500000, 1000000]
     market_value_tier_bounds_eur: [250000, 750000, 2000000]
+
+  # --- PHASE 6b: post-hoc exploration -------------------------------------
+  #
+  # METHODOLOGY section 19. Everything under this key is POST-HOC and is
+  # reported alongside the Phase 6 result, never in place of it. The section 17
+  # thresholds above are reused unchanged and are deliberately NOT duplicated
+  # here: a post-hoc search that got its own bar would be choosing the bar after
+  # seeing the game.
+  exploration:
+    # Age is in the nested baseline FROM THE START for every 6b signal, not
+    # added afterwards when a sign disappoints. The price-only baseline still
+    # runs, for continuity with section 17.1, and is secondary here.
+    primary_baseline: price_and_age
+
+    # Part A. Components of each composite signal, combined as within-season
+    # percentile ranks so no component dominates on units or tail length.
+    signals:
+      trajectory:
+        # PRODUCTION direction, deliberately excluding minutes -- minutes are
+        # the separate playing_time signal, and letting them into both would
+        # make the two signals partly the same signal.
+        components:
+          - ga_total_p90_delta_1y
+          - xgoals_plus_xassists_p90_delta_1y
+          - passes_completed_over_expected_p100_delta_1y
+      playing_time_growth:
+        components:
+          - minutes_played_delta_1y
+          - minutes_share_of_available_delta_1y
+      age_curve:
+        # Performance measured against a position-specific ageing curve
+        # (brief section 14). A quadratic in age, per position, fitted on the
+        # TRAINING seasons only. Quadratic rather than a spline or a LOWESS
+        # because section 19.4 forbids expanding the model class -- the curve is a
+        # feature, and choosing its flexibility from the results is the same
+        # mistake one level down.
+        response: ga_total_p90
+        degree: 2
+        min_rows_per_position: 150
+
+    # Part B. Target specifications, all four evaluated and reported.
+    targets:
+      - level            # the existing target_log_comp_t2, carried for comparison
+      - growth           # log1p(comp_T+2) - log1p(comp_T)
+      - growth_residual  # residual of T+2 on T, slope FITTED on training only
+      - cohort_growth    # growth less the same age-and-position cohort's median
+
+    cohort:
+      # Age bands for the cohort-relative target. Wide, because a cohort must
+      # have enough training rows for a median to mean anything.
+      age_band_bounds: [23, 26, 29]
+      min_cohort_rows: 30
