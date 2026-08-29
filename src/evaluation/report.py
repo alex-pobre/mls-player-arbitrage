@@ -79,7 +79,8 @@ def signal_section(signal: dict) -> list[str]:
          "appreciate. This asks what is left once the baseline knows his age."),
     ):
         rows = [c for c in signal["comparisons"]
-                if c["family"] == "linear" and c["baseline"] == baseline]
+                if c["family"] == "linear" and c["baseline"] == baseline
+                and c.get("phase", "6") == "6"]
         L += [f"### {title}", "", preamble, "",
               "| Signal | Outcome | Metric | Price only | + signal | Increment | "
               "Folds + | Verdict | Direction |",
@@ -360,7 +361,110 @@ def robustness_section(rb: dict) -> list[str]:
     return L
 
 
-def render(signal: dict, bt: dict, op: dict, rb: dict) -> str:
+def exploration_section(signal: dict, growth: dict | None,
+                        panel_summary: dict | None) -> list[str]:
+    """Phase 6b — post-hoc, and labelled post-hoc in every heading."""
+    L = [
+        "## 5. Phase 6b — post-hoc exploration (METHODOLOGY §19)",
+        "",
+        "> **Everything in this section is POST-HOC.** §17 stands exactly as "
+        "written. Nothing here replaces a pre-registered result, and no Phase 6 "
+        "verdict above has been recomputed because of anything below. §17.2's "
+        "resolver cannot see these signals by construction.",
+        "",
+        "Brief §31 lists several candidate signals and Phase 6 tested "
+        "essentially one — residuals of a price against performance. That is a "
+        "finding about residuals rather than about §31, so three further "
+        "signals and four target specifications were tried. §19.4 binds this to "
+        "reporting all of them, whichever way they fell.",
+        "",
+        "### 5.1 Part A — three further §31 signals",
+        "",
+        "**Age is in the baseline from the start** (§19.4), so the primary "
+        "table is against `price_and_age`. The price-only baseline follows it, "
+        "for continuity with §1.",
+        "",
+    ]
+
+    for baseline, title in (
+        ("price_and_age", "Against price and age — the primary 6b baseline"),
+        ("price", "Against price alone — secondary, for continuity"),
+    ):
+        for family in ("linear", "tree"):
+            rows = [c for c in signal["comparisons"]
+                    if c.get("phase") == "6b" and c["baseline"] == baseline
+                    and c["family"] == family]
+            if not rows:
+                continue
+            L += [f"**{title} · {family}**", "",
+                  "| Signal | Outcome | Metric | Increment | Folds + | Verdict | Direction |",
+                  "| --- | --- | :---: | ---: | :---: | :---: | :---: |"]
+            for c in rows:
+                mark = VERDICT_MARK.get(c["verdict"], "")
+                material = "" if c["material"] else " ·immaterial"
+                L.append(
+                    f"| `{c['signal']}` | {c['outcome_label']} "
+                    f"| {c['metric'].upper()} | **{_f(c['mean_increment'])}** "
+                    f"| {c['folds_positive']}/{c['folds_scored']} "
+                    f"| {mark} {c['verdict']}{material} "
+                    f"| {c['coefficient_signs_match_theory'] or '—'} |")
+            L.append("")
+
+    if panel_summary and "exploration_signal_coverage" in panel_summary:
+        cov = panel_summary["exploration_signal_coverage"]
+        L += ["**Who these signals cannot see.**", "", f"_{cov['note']}_", "",
+              "| Signal | Coverage | Scored | Missing | Mean age scored | "
+              "Mean age missing | Share of missing that is a first season |",
+              "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+        for row in cov["by_signal"]:
+            L.append(
+                f"| `{row['signal']}` | {100 * row['coverage']:.0f}% "
+                f"| {row['n_scored']} | {row['n_missing']} "
+                f"| {_plain(row.get('mean_age_scored'), 1)} "
+                f"| {_plain(row.get('mean_age_missing'), 1)} "
+                f"| {_plain(row.get('share_of_missing_that_is_a_first_season'), 2)} |")
+        L.append("")
+
+    if growth and growth.get("by_target"):
+        L += ["### 5.2 Part B — a growth target for Track 1", "",
+              f"_{growth['expectation_recorded_in_advance']}_", "",
+              "| Target | Best model | R² | Naive baseline | **Margin over naive** "
+              "| Folds + | Target SD |",
+              "| --- | --- | ---: | ---: | ---: | :---: | ---: |"]
+        for name, block in growth["by_target"].items():
+            L.append(
+                f"| `{name}` | {block['best_model']} "
+                f"| {_plain(block['mean_r2'][block['best_model']], 4)} "
+                f"| {_plain(block['naive_baseline_r2'], 4)} "
+                f"| **{_f(block['margin_over_naive'])}** "
+                f"| {block['margin_positive_folds']} "
+                f"| {_plain(block['mean_target_sd'], 3)} |")
+        slopes = {k: v["fitted_slope_of_T2_on_T"]
+                  for k, v in growth.get("fold_diagnostics", {}).items()}
+        L += ["", f"Fitted slope of T+2 compensation on T compensation, per fold: "
+              f"{slopes}. **It is not 1.** `growth` fixes it at 1 by "
+              "construction and therefore leaves a systematic function of the "
+              "current salary inside the target; `growth_residual` fits it and "
+              "removes it, which is why their naive baselines differ so much.",
+              ""]
+
+        comp = growth.get("comparison", {})
+        if comp.get("applicable"):
+            L += ["### 5.3 Part C — the comparison is the finding (§19.3)", "",
+                  comp["reading"], "",
+                  "| Target | Best R² | Naive baseline R² | Margin |",
+                  "| --- | ---: | ---: | ---: |"]
+            for row in comp["rows"]:
+                L.append(f"| `{row['target']}` | {_plain(row['best_model_r2'], 4)} "
+                         f"| {_plain(row['naive_baseline_r2'], 4)} "
+                         f"| **{_f(row['margin_over_naive'])}** |")
+            L += ["", f"Largest margin: **`{comp['best_margin_target']}`**.", ""]
+    return L
+
+
+def render(signal: dict, bt: dict, op: dict, rb: dict,
+           growth: dict | None = None,
+           panel_summary: dict | None = None) -> str:
     L = [
         "# Phase 6 — Business Evaluation, Undervaluation Signal, Opportunity Score",
         "",
@@ -387,6 +491,8 @@ def render(signal: dict, bt: dict, op: dict, rb: dict) -> str:
     L += backtest_section(bt) + ["---", ""]
     L += opportunity_section(op) + ["---", ""]
     L += robustness_section(rb)
+    if growth or any(c.get("phase") == "6b" for c in signal["comparisons"]):
+        L += ["---", ""] + exploration_section(signal, growth, panel_summary)
     L += [
         "---",
         "",
@@ -415,11 +521,17 @@ def main() -> None:
             raise SystemExit(f"{name} missing -- run the Phase 6 modules first")
         return json.loads(path.read_text(encoding="utf-8"))
 
+    def optional(path):
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
     out = reports / "business_evaluation.md"
     out.write_text(render(read("undervaluation_signal.json"),
                           read("backtest.json"),
                           read("opportunity_score.json"),
-                          read("robustness.json")), encoding="utf-8")
+                          read("robustness.json"),
+                          optional(reports / "growth_target.json"),
+                          optional(cfg.path("processed") / "_oos_summary.json")),
+                   encoding="utf-8")
     log.info("wrote %s", out)
 
 

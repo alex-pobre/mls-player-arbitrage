@@ -94,24 +94,51 @@ BASELINES = {"price": PRICE_COLUMNS, "price_and_age": PRICE_AND_AGE_COLUMNS}
 # Signal -> (which track it belongs to, whether §17.1/§17.2 pre-registered it).
 SIGNALS: dict[str, dict] = {
     "comp_residual": {
+        "phase": "6",
         "track": 1, "pre_registered": True,
         "description": "observed log compensation minus the compensation "
                        "implied by performance and characteristics",
         "undervalued_direction": "negative",
     },
     "mv_residual": {
+        "phase": "6",
         "track": 2, "pre_registered": True,
         "description": "observed log market value minus the market value "
                        "implied by performance and characteristics",
         "undervalued_direction": "negative",
     },
     "comp_model_margin": {
+        "phase": "6",
         "track": 1, "pre_registered": True,
         "description": "Track 1's predicted log compensation at T+2 minus the "
                        "naive fitted baseline's prediction for the same player",
         "undervalued_direction": "positive",
     },
+    # -- Phase 6b Part A. POST-HOC, METHODOLOGY §19. Reported alongside the
+    # -- pre-registered signals; none of these can satisfy §17.1 or §17.2, and
+    # -- `pre_registered: False` is what enforces that in `track_1_verdict`.
+    "trajectory_signal": {
+        "track": None, "pre_registered": False, "phase": "6b",
+        "description": "direction of change in production across consecutive "
+                       "seasons -- improvement rather than quality",
+        "undervalued_direction": "positive",
+    },
+    "playing_time_growth": {
+        "track": None, "pre_registered": False, "phase": "6b",
+        "description": "change in minutes and in share of available minutes -- "
+                       "a club's revealed opinion, expressed before the market "
+                       "reprices",
+        "undervalued_direction": "positive",
+    },
+    "age_curve_deviation": {
+        "track": None, "pre_registered": False, "phase": "6b",
+        "description": "production above the position's ageing curve at that "
+                       "age (brief §14), the curve fitted on training seasons "
+                       "only",
+        "undervalued_direction": "positive",
+    },
     "pred_log_mv_growth": {
+        "phase": "6",
         "track": 2, "pre_registered": False,
         "description": "Track 2's predicted log market-value growth to T+2. NOT "
                        "pre-registered: reported because the Opportunity Score "
@@ -285,6 +312,9 @@ def _verdict(signal: str, outcome: str, task: str, family: str,
                     if r.get("signal_coefficient") is not None]
 
     expected = SIGNALS[signal]["undervalued_direction"]
+    # For the 6b signals the theorised direction is "more of it predicts more
+    # appreciation", which is the positive convention -- they are not residuals
+    # and there is no price inside them to flip the sign.
     # For a growth or sale outcome, "undervalued" should predict MORE of it.
     # A residual is negative when a player is underpaid, so the theory wants a
     # negative coefficient; a model margin is positive when the model likes him,
@@ -303,6 +333,7 @@ def _verdict(signal: str, outcome: str, task: str, family: str,
         # The section 17.1 verdict is defined against the price baseline. The
         # age-controlled one is a diagnostic and is never substituted for it.
         "pre_registered": SIGNALS[signal]["pre_registered"] and baseline == "price",
+        "phase": SIGNALS[signal].get("phase", "6"),
         "by_fold": rows,
         "folds_scored": len(scored),
         "folds_positive": sum(1 for v in increments if v > 0),
@@ -366,7 +397,10 @@ def track_1_verdict(results: list[dict]) -> dict:
     """
     track_1 = [r for r in results
                if SIGNALS[r["signal"]]["track"] == 1 and r["pre_registered"]
-               and r["family"] == "linear" and r["baseline"] == "price"]
+               and r["family"] == "linear" and r["baseline"] == "price"
+               # A post-hoc Phase 6b signal must not be able to decide a
+               # pre-registered verdict, in either direction.
+               and SIGNALS[r["signal"]].get("phase", "6") == "6"]
     passing = [r for r in track_1 if r["verdict"] == "PASS"]
     material = [r for r in passing if r["material"]]
 

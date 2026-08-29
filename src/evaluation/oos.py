@@ -57,6 +57,7 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression
 
+from src.evaluation import signals as signal_module
 from src.models import baselines, design, diagnostics, uncertainty, validation, zoo
 from src.utils.config import Config, load_config
 from src.utils import jsonio
@@ -106,6 +107,12 @@ CARRY = (
     # comparing a model against nothing and calling it a win.
     "ga_total_p90", "goals_p90", "xgoals_plus_xassists_p90",
     "minutes_share_of_available",
+    # Inputs to the Phase 6b composites, and to the coverage note that reports
+    # who those composites cannot see.
+    "is_first_observed_season",
+    "ga_total_p90_delta_1y", "xgoals_plus_xassists_p90_delta_1y",
+    "passes_completed_over_expected_p100_delta_1y",
+    "minutes_played_delta_1y", "minutes_share_of_available_delta_1y",
 )
 
 OUTCOMES = (
@@ -315,6 +322,7 @@ def build(cfg: Config, frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
         train_seasons = tuple(s for s in sorted(pool["season"].unique()) if s < season)
         fold = validation.Fold(train_seasons, season)
+        train_pool = pool[pool["season"].isin(train_seasons)]
 
         # -- the three Phase 5 models -------------------------------------
         for target, column in MODEL_TARGETS.items():
@@ -346,7 +354,6 @@ def build(cfg: Config, frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         # -- the implied-price models and their residuals (§17.1) ----------
         reference = d1 if d1 is not None else next(iter(designs.values()))
         numeric, categorical = implied_price_columns(cfg, reference)
-        train_pool = pool[pool["season"].isin(train_seasons)]
         for tag, price_column in IMPLIED_PRICES.items():
             if price_column not in pool.columns:
                 continue
@@ -357,6 +364,15 @@ def build(cfg: Config, frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
             observed = log1p_of(rows[price_column])
             block[f"implied_log_{tag}"] = implied
             block[f"{tag}_residual"] = observed - implied
+
+        # -- Phase 6b Part A: three further §31 signals (POST-HOC) ---------
+        # METHODOLOGY §19. Reported alongside the pre-registered signals, never
+        # in place of them. The ageing curve is fitted on `train_pool` -- the
+        # training seasons only -- and the two composites need no fitting at
+        # all, being cross-sectional transformations of columns already
+        # knowable at the prediction date.
+        for name, values in signal_module.add_signals(cfg, train_pool, rows).items():
+            block[name] = values.to_numpy()
 
         # -- per-row intervals on the market-value prediction (§17.3) ------
         d2 = designs.get("target_log_mv_t2")
@@ -432,7 +448,8 @@ def _summarise(panel: pd.DataFrame, test_seasons: list[int],
                  "scored_fold": bool(block["scored_fold"].iloc[0])}
         for c in ("mv_residual", "comp_residual", "pred_log_mv_growth",
                   "score_sale_t2", "mv_interval_half_90",
-                  "target_log_mv_t2", "target_any_fee_transfer_t2"):
+                  "target_log_mv_t2", "target_any_fee_transfer_t2",
+                  *signal_module.SIGNAL_COLUMNS):
             if c in block.columns:
                 entry[f"coverage_{c}"] = round(float(block[c].notna().mean()), 4)
         by_season.append(entry)
@@ -445,6 +462,8 @@ def _summarise(panel: pd.DataFrame, test_seasons: list[int],
         "targets_fitted": sorted(designs),
         "columns": sorted(panel.columns),
         "coverage_by_season": by_season,
+        # Phase 6b, POST-HOC: who the trajectory-class signals cannot see.
+        "exploration_signal_coverage": signal_module.coverage_note(panel),
         "note": ("Every prediction column is out-of-sample: fitted on seasons "
                  "strictly before the row's own, predicted on the whole eligible "
                  "population rather than on the labelled subset."),

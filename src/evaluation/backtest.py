@@ -83,6 +83,22 @@ STRATEGIES: dict[str, dict] = {
         "column": "comp_model_margin", "ascending": False, "family": "signal",
         "description": "Track 1 model's prediction furthest above the naive bar"},
 
+    # -- Phase 6b Part A signals. POST-HOC, METHODOLOGY §19. Reported
+    # -- alongside the Phase 6 strategies, never in place of them.
+    "signal_6b_trajectory": {
+        "column": "trajectory_signal", "ascending": False, "family": "6b_signal",
+        "description": "POST-HOC (§19). Improving production across consecutive "
+                       "seasons. Null in a player's first observed season, so "
+                       "this strategy cannot select 24% of the population"},
+    "signal_6b_playing_time_growth": {
+        "column": "playing_time_growth", "ascending": False, "family": "6b_signal",
+        "description": "POST-HOC (§19). Growing minutes and share of available "
+                       "minutes. Same first-season blind spot"},
+    "signal_6b_age_curve": {
+        "column": "age_curve_deviation", "ascending": False, "family": "6b_signal",
+        "description": "POST-HOC (§19). Production above the position's ageing "
+                       "curve at that age, curve fitted on training seasons only"},
+
     # -- the brief §29 baselines -------------------------------------------
     "cheapest": {
         "column": "guaranteed_compensation", "ascending": True,
@@ -443,6 +459,8 @@ def run(cfg: Config, panel: pd.DataFrame) -> dict:
 
     for name in ("opportunity_score", "model_predicted_mv_growth",
                  "signal_mv_residual_low", "signal_comp_residual_low",
+                 "signal_6b_age_curve", "signal_6b_trajectory",
+                 "signal_6b_playing_time_growth",
                  "cheapest", "random"):
         if name not in STRATEGIES:
             continue
