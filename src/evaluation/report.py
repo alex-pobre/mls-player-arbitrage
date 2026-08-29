@@ -462,9 +462,150 @@ def exploration_section(signal: dict, growth: dict | None,
     return L
 
 
+def detection_and_coverage_section(floor: dict | None,
+                                   gap: dict | None) -> list[str]:
+    """Phase 6c — the detection floor, and the first-season coverage gap."""
+    L = ["## 6. Phase 6c — what this design could and could not have seen "
+         "(METHODOLOGY §21)", "",
+         "> **POST-HOC.** Both parts are reported alongside the pre-registered "
+         "Phase 6 result and the Phase 6b exploration. Neither re-specifies "
+         "anything, and neither searches for a positive finding.", ""]
+
+    if floor and floor.get("headline", {}).get("usable"):
+        h = floor["headline"]
+        a = floor["assumptions"]
+        L += ["### 6.1 The detection floor (Part 1)", "",
+              f"**{h['sentence']}**", "",
+              f"**{h['verdict']}**", "",
+              f"Assumptions: two-sided α = {a['alpha']}, power = {a['power']}, "
+              f"{a['test']}. The standard deviation is {a['sd_estimated_from']}.",
+              "",
+              "| Comparison | Observed | Detection floor | 95% interval on the floor "
+              "| Floor ÷ observed | p |",
+              "| --- | ---: | ---: | :---: | ---: | ---: |"]
+        for c in floor["ordering_arm"]["comparisons"]:
+            paired = c["paired"]
+            if not paired.get("usable"):
+                continue
+            L.append(
+                f"| `{c['treatment']}` vs `{c['control']}` "
+                f"| {_f(paired['observed_mean_difference'], 3)} "
+                f"| **{_plain(paired['mde'], 3)}** "
+                f"| [{_plain(paired['mde_ci'][0], 2)}, {_plain(paired['mde_ci'][1], 2)}] "
+                f"| {_plain(paired['mde_over_observed'], 2)}× "
+                f"| {_plain(paired['observed_p_two_sided'], 3)} |")
+
+        primary = next((c for c in floor["ordering_arm"]["comparisons"]
+                        if c["treatment"] == "model_predicted_mv_growth"
+                        and c["control"] == "cheapest"), None)
+        if primary:
+            units = primary.get("mde_in_reader_units", {})
+            optimistic = primary.get("player_level_optimistic", {})
+            L += ["", "**In units a reader can weigh.** A floor of "
+                  f"{units.get('log_growth_difference')} log points is a "
+                  f"**{units.get('end_value_pct_difference')}%** difference in "
+                  f"end-of-window value — on a twenty-player portfolio at the "
+                  f"median selected market value of "
+                  f"€{units.get('median_selected_market_value_eur', 0):,.0f}, "
+                  f"about €{units.get('illustrative_portfolio_difference_eur', 0):,.0f}. "
+                  f"_{units.get('caveat', '')}_", ""]
+            if optimistic.get("usable"):
+                L += [f"A player-level calculation gives "
+                      f"{optimistic['mde']:.3f} on "
+                      f"{optimistic['n_per_group']} players per strategy. "
+                      f"_{optimistic['caveat']}_", ""]
+
+        L += ["**The fit-increment arm.** Better powered relative to its "
+              "effects, and not uniformly so.", "",
+              "| Signal | Outcome | Phase | Observed | Floor | Floor ÷ observed "
+              "| Verdict | Above its floor? |",
+              "| --- | --- | :---: | ---: | ---: | ---: | :---: | :---: |"]
+        for r in floor["increment_arm"]["comparisons"][:12]:
+            above = ("yes" if (r["mde_over_observed"] or 99) < 1 else "**no**")
+            L.append(
+                f"| `{r['signal']}` | {r['outcome']} | {r['phase']} "
+                f"| {_f(r['observed_increment'])} | {_plain(r['mde'], 4)} "
+                f"| {_plain(r['mde_over_observed'], 2)}× | {r['verdict']} "
+                f"| {above} |")
+        detectable = sum(1 for r in floor["increment_arm"]["comparisons"]
+                         if r["detectable_at_materiality_threshold"])
+        total = len(floor["increment_arm"]["comparisons"])
+        L += ["", f"**§17.1's materiality line of 0.01 is below the detection "
+              f"floor for {total - detectable} of {total} comparisons.** The "
+              f"pre-registered rule is a sign test on folds rather than a "
+              f"magnitude test, so it can and does award PASS to effects this "
+              f"design could not have distinguished from zero. That is a "
+              f"critique of the pre-registration, and only a power calculation "
+              f"surfaces it.", ""]
+
+    if gap:
+        contrast = gap["population_contrast"]
+        first, rest = contrast["first_season"], contrast["not_first_season"]
+        L += ["### 6.2 The first-season coverage gap (Part 2)", "",
+              f"**{contrast['reading']}**", "",
+              "| | First season | Every other season |",
+              "| --- | ---: | ---: |",
+              f"| Rows in the scored folds | {first['n']} | {rest['n']} |",
+              f"| Mean age | {_plain(first.get('mean_age'), 2)} "
+              f"| {_plain(rest.get('mean_age'), 2)} |",
+              f"| Mean compensation | ${first.get('mean_compensation', 0):,.0f} "
+              f"| ${rest.get('mean_compensation', 0):,.0f} |",
+              f"| Mean log market-value growth | "
+              f"**{_f(first.get('obs_log_mv_growth_mean'), 3)}** "
+              f"| **{_f(rest.get('obs_log_mv_growth_mean'), 3)}** |",
+              f"| Breakout rate | **{_plain(first.get('target_mv_doubled_t2_mean'))}** "
+              f"| **{_plain(rest.get('target_mv_doubled_t2_mean'))}** |",
+              f"| Fee-bearing sale rate | "
+              f"{_plain(first.get('target_any_fee_transfer_t2_mean'))} "
+              f"| {_plain(rest.get('target_any_fee_transfer_t2_mean'))} |",
+              "",
+              "| Signal | Covers first season | Covers the rest | "
+              "Level variant coherent? |",
+              "| --- | ---: | ---: | :---: |"]
+        for row in gap["coverage_by_signal"]:
+            L.append(f"| `{row['signal']}` "
+                     f"| **{100 * row['coverage_first_season']:.0f}%** "
+                     f"| {100 * row['coverage_not_first_season']:.0f}% "
+                     f"| {'yes' if row['level_variant_coherent'] else 'no'} |")
+        L.append("")
+        for name, reason in gap.get("not_closed", {}).items():
+            L.append(f"- **`{name}` — no variant built.** {reason}")
+        L.append("")
+
+        for signal, block in gap.get("stratified_nested_tests", {}).items():
+            L += [f"**`{signal}` by stratum** — same apparatus, same "
+                  "`price_and_age` baseline, same thresholds; only the "
+                  "population changes.", "",
+                  "| Stratum | Outcome | Increment | Folds + | Verdict | Direction "
+                  "| Detection floor |",
+                  "| --- | --- | ---: | :---: | :---: | :---: | --- |"]
+            for stratum, result in block.items():
+                if not result.get("usable"):
+                    L.append(f"| {stratum} | — | — | — | — | — "
+                             f"| _{result['reason']}_ |")
+                    continue
+                for outcome, r in result["by_outcome"].items():
+                    status = (f"{r['detection_floor']:.4f}"
+                              if r["detection_floor"] is not None
+                              else "**not computable**")
+                    L.append(
+                        f"| {stratum} | {outcome} | **{_f(r['increment'])}** "
+                        f"| {r['folds_positive']}/{r['folds_scored']} "
+                        f"| {r['verdict']} | {r['direction'] or '—'} | {status} |")
+            L.append("")
+            reading = gap.get("stratified_reading", {}).get(signal, {})
+            if reading.get("reading"):
+                L += [f"**{reading['reading']}**", ""]
+
+        L += [f"**What remains uncovered.** {gap['what_remains_uncovered']}", ""]
+    return L
+
+
 def render(signal: dict, bt: dict, op: dict, rb: dict,
            growth: dict | None = None,
-           panel_summary: dict | None = None) -> str:
+           panel_summary: dict | None = None,
+           floor: dict | None = None,
+           gap: dict | None = None) -> str:
     L = [
         "# Phase 6 — Business Evaluation, Undervaluation Signal, Opportunity Score",
         "",
@@ -493,6 +634,8 @@ def render(signal: dict, bt: dict, op: dict, rb: dict,
     L += robustness_section(rb)
     if growth or any(c.get("phase") == "6b" for c in signal["comparisons"]):
         L += ["---", ""] + exploration_section(signal, growth, panel_summary)
+    if floor or gap:
+        L += ["---", ""] + detection_and_coverage_section(floor, gap)
     L += [
         "---",
         "",
@@ -530,7 +673,9 @@ def main() -> None:
                           read("opportunity_score.json"),
                           read("robustness.json"),
                           optional(reports / "growth_target.json"),
-                          optional(cfg.path("processed") / "_oos_summary.json")),
+                          optional(cfg.path("processed") / "_oos_summary.json"),
+                          optional(reports / "detection_floor.json"),
+                          optional(reports / "coverage_gap.json")),
                    encoding="utf-8")
     log.info("wrote %s", out)
 

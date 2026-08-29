@@ -167,6 +167,21 @@ for picking at random. The margin over random is large and the margin over cheap
 is inside the bootstrap interval, so the defensible claim is that the model is a
 better starting point than chance and not that it beats a naive budget rule.
 
+**Know what this evaluation could have seen.** Given five seasons, twenty-player
+portfolios and the observed season-to-season variance, **an edge smaller than
+0.54 log points of market-value growth — a 72% difference in end-of-window value
+— would not have been distinguishable from zero** at 80% power (two-sided
+α = 0.05, paired across seasons; the floor's own 95% interval is 0.32 to 1.55).
+The observed edge over the cheapest-players rule is +0.04, thirteen times below
+that floor. **This model card can tell you the model does not have a large edge
+over a naive budget rule. It cannot tell you whether it has a useful one**, and
+no user of this model should read the backtest as though it could.
+
+**Do not apply the change-based signals to a player in his first MLS season.**
+They are undefined there — 22% of the population — and that group appreciates and
+breaks out at roughly twice the rate of the rest. Any null result for those
+signals describes the other population.
+
 **Do not use the sale probability as a probability.** Rank only.
 
 **Do not use a point prediction without its interval.** A calibrated 90% interval

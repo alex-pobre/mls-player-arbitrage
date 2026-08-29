@@ -162,6 +162,23 @@ overlapping bootstrap intervals and outcome coverage of 99% against 63% — the 
 are not even measured on the same population. Everything below should be read
 against that sentence.
 
+**How small an edge this design could have seen.** Given five seasons,
+twenty-player portfolios and the observed season-to-season variance, **an edge
+smaller than 0.54 log points of market-value growth — a 72% difference in
+end-of-window value — would not have been distinguishable from zero** at 80%
+power (two-sided α = 0.05, paired across seasons; the floor's own 95% interval
+is 0.32 to 1.55, because its standard deviation is estimated on four degrees of
+freedom).
+
+The observed edge over picking the cheapest players is **+0.04**, so the
+detection floor is **thirteen times** the effect in question. **This evaluation
+can rule out a large edge and cannot rule out a useful one.** The negative
+finding above should therefore be read as *no large effect was detectable*, not
+as *no effect exists* — and that is a limitation of the evaluation design, not a
+property of the signal. The design is not powerless: it separates the model from
+random selection at p = 0.001. It has power for large effects and none for the
+one actually at issue.
+
 
 **1. Ranking on current performance destroys value.** Every performance-ranked
 baseline in the backtest is negative — highest on-ball value added −0.166,
@@ -233,6 +250,18 @@ reported because they are true rather than because they help: it loses to its ow
 best component (+0.805 against +0.917 for predicted growth alone), its largest
 component correlates 0.64 with simply picking cheap players, and it can only
 score 59–80% of the population, the unscoreable being systematically cheaper.
+
+**A quarter of the population is invisible to the trajectory signals, and it is
+the quarter that matters.** Players in their first observed MLS season are 22% of
+the scored population and cannot be scored at all by the two change-based Phase
+6b signals — there is no previous season to difference against. That group
+appreciates where the rest of the population declines (**+0.101 against −0.148**
+mean log market-value growth) and breaks out at **28% against 16%**. The null
+verdicts for those signals are therefore verdicts about the *other* population,
+and are stated that way. The one level-based signal, deviation from a
+position-specific ageing curve, does reach 94% of them — and is roughly three
+times larger there than elsewhere, on two scoreable folds, which is suggestive
+and not established.
 
 **The ASA-only fallback runs and is close to worthless.** With the Transfermarkt
 overlay disabled — the tier Phase 1 required to produce a complete deliverable on
