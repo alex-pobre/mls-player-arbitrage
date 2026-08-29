@@ -77,6 +77,15 @@ EXCLUDED_FROM_DESIGN: dict[str, str] = {
                                 "which is the season-T value and is strictly better information.",
     "season": "Fold key. A model given the season number will extrapolate a "
               "time trend it cannot validate.",
+    "salary_season": "The same season index through a different door -- it "
+                     "correlates with `season` at 1.000. Excluding `season` and "
+                     "leaving this in would have been a rule with a hole in it, "
+                     "and under rolling-origin validation the hole is not "
+                     "harmless: every test row lies beyond the range the split "
+                     "was learned on, so a tree can split on it and learn "
+                     "nothing that transfers. `salary_season_lag` and "
+                     "`salary_is_for_feature_season` carry the same information "
+                     "RELATIVE to T, which is what a model should see.",
     "first_observed_mls_season": "A season number in disguise, and correlated "
                                  "with the fold index. `seasons_observed_to_date` "
                                  "carries the same information relative to T.",
@@ -84,6 +93,14 @@ EXCLUDED_FROM_DESIGN: dict[str, str] = {
 
 # Low-cardinality categoricals that ARE modelled, one-hot encoded.
 CATEGORICAL = ("general_position",)
+
+
+# Above this absolute correlation two columns are the same column. Phase 4's
+# pre-scan looked only at the columns IT created and never compared them with
+# the ones carried forward from the panel, so three exact duplicates survived
+# into the first Phase 5 design matrix and produced variance inflation factors
+# of 1.5e15. Found here; the scan is widened at both ends.
+DUPLICATE_THRESHOLD = 0.999
 
 
 @dataclass
@@ -177,6 +194,18 @@ def build(frame: pd.DataFrame, target: str, *,
         log.info("dropping %d constant columns: %s", len(constant), constant)
         numeric = [c for c in numeric if c not in constant]
 
+    # Exact duplicates. `age_at_prediction_date` and `age_at_league_year_end`
+    # measure the same age a month apart and correlate at 1.000; `n_teams` and
+    # `multi_club_season` are the same fact counted two ways. Keeping both makes
+    # the correlation matrix singular, so a coefficient on either is arbitrary
+    # and a VIF is meaningless. The FIRST in registry order is kept, which is a
+    # documented order rather than an accident of the frame's layout.
+    duplicates = _duplicate_columns(rows, numeric)
+    if duplicates:
+        log.info("dropping %d columns that duplicate another exactly: %s",
+                 len(duplicates), duplicates)
+        numeric = [c for c in numeric if c not in duplicates]
+
     # Everything numeric becomes float64 with real NaNs. The model frame uses
     # pandas' nullable `boolean` and `Int64` in places, and those propagate a
     # pd.NA that scikit-learn cannot see and pandas will not let a float fill --
@@ -202,12 +231,51 @@ def build(frame: pd.DataFrame, target: str, *,
         numeric=numeric, categorical=categorical,
         excluded={**dropped,
                   **{c: "all-null in scope" for c in all_null},
-                  **{c: "constant in scope" for c in constant}},
+                  **{c: "constant in scope" for c in constant},
+                  **duplicates},
     )
     log.info("design for %s: %d rows x %d columns (%d numeric, %d categorical), "
              "goalkeepers=%s", target, len(design), design.X.shape[1],
              len(numeric), len(categorical), goalkeepers)
     return design
+
+
+def _duplicate_columns(rows: pd.DataFrame, numeric: list[str]) -> dict[str, str]:
+    """Columns that correlate with an earlier column at 1.000, and their partner.
+
+    Returned as ``{dropped: reason}`` so the exclusion is self-documenting: a
+    reader of the results sees *which* column it duplicated, not merely that
+    something was removed.
+
+    Only exact duplicates are dropped. A pair at 0.997 — the possession-adjusted
+    defensive rate and its raw version — is genuinely two columns and stays;
+    brief §19's audit reports it, and Phase 5's interpretation section deals
+    with it.
+    """
+    frame = rows[numeric].astype("float64")
+    keep: list[str] = []
+    dropped: dict[str, str] = {}
+    for column in numeric:
+        series = frame[column]
+        if series.nunique(dropna=True) <= 1:
+            continue
+        partner = None
+        for kept in keep:
+            both = series.notna() & frame[kept].notna()
+            if both.sum() < 30:
+                continue
+            r = series[both].corr(frame[kept][both])
+            if pd.notna(r) and abs(r) >= DUPLICATE_THRESHOLD:
+                partner = kept
+                break
+        if partner is None:
+            keep.append(column)
+        else:
+            dropped[column] = (
+                f"duplicates `{partner}` at |r| >= {DUPLICATE_THRESHOLD}; keeping "
+                f"the first in registry order so a coefficient on either is not "
+                f"arbitrary")
+    return dropped
 
 
 def missingness_indicators(X: pd.DataFrame, columns: list[str]) -> pd.DataFrame:

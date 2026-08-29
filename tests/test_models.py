@@ -101,6 +101,49 @@ class TestDesignExclusions:
         assert "general_position" in design.CATEGORICAL
 
 
+class TestDuplicateColumnsAreDroppedFromTheDesign:
+    """The panel may carry two columns that correlate at 1.000. A design matrix
+    may not, because then a coefficient on either is arbitrary and a variance
+    inflation factor is meaningless — the first Phase 5 run produced VIFs of
+    1.5e15 before this existed."""
+
+    def _rows(self):
+        rng = np.random.default_rng(3)
+        a = rng.normal(size=300)
+        return pd.DataFrame({
+            "keep_me": a,
+            "exact_copy": a * 2 + 1,          # r = 1.000
+            "close_but_not_a_copy": a + rng.normal(scale=0.3, size=300),
+            "independent": rng.normal(size=300),
+        })
+
+    def test_an_exact_duplicate_is_dropped(self) -> None:
+        dropped = design._duplicate_columns(self._rows(), list(self._rows().columns))
+        assert "exact_copy" in dropped
+        assert "keep_me" not in dropped
+
+    def test_the_reason_names_the_column_it_duplicates(self) -> None:
+        """A reader of the results should see WHICH column it duplicated, not
+        merely that something was removed."""
+        dropped = design._duplicate_columns(self._rows(), list(self._rows().columns))
+        assert "`keep_me`" in dropped["exact_copy"]
+
+    def test_a_merely_high_correlation_is_kept(self) -> None:
+        """0.997 is two columns. Brief §19's audit reports it; it is not a
+        deletion."""
+        rows = self._rows()
+        dropped = design._duplicate_columns(rows, list(rows.columns))
+        assert "close_but_not_a_copy" not in dropped
+        assert "independent" not in dropped
+
+    def test_the_season_index_cannot_reach_a_model_by_another_name(self) -> None:
+        """`season` is excluded so a model cannot extrapolate a time trend.
+        `salary_season` correlates with it at 1.000, and leaving that in would
+        have been a rule with a hole in it."""
+        assert "salary_season" in design.EXCLUDED_FROM_DESIGN
+        assert "season" in design.EXCLUDED_FROM_DESIGN
+
+
 class TestPreparation:
     def _frames(self):
         train = pd.DataFrame({"a": [1.0, 2.0, np.nan, 4.0], "b": [1.0, 1.0, 1.0, 1.0],

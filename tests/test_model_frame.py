@@ -285,20 +285,57 @@ class TestTargetsMeanWhatTheySay:
 
 @requires_frame
 class TestNoExactDuplicateFeatures:
-    def test_no_pair_is_a_deterministic_restatement(self, summary) -> None:
-        """r = 1.000 means one column IS another. `available_minutes` was
-        `team_games_scheduled * 90` and was removed rather than reported;
-        anything else reaching 1.000 should be removed too, not documented."""
+    """Two different rules, because two different things are true.
+
+    The panel may legitimately carry two columns that correlate at 1.000 —
+    `age_at_prediction_date` and `age_at_league_year_end` differ by about a
+    month and the U22 rule needs the League Year one specifically. What must not
+    happen is either of them reaching a MODEL together, and that is Phase 5's
+    job (`design._duplicate_columns`), tested in `test_models.py`.
+
+    What Phase 4 must not do is *create* a column that restates another. That is
+    what `available_minutes` was, and it was removed.
+    """
+
+    def test_no_engineered_feature_restates_another_exactly(self, frame, summary) -> None:
+        carried = set(CARRIED)
         exact = [p for p in summary["near_duplicate_feature_pairs"]
-                 if abs(p["pearson_r"]) >= 0.9999]
-        assert not exact, exact
+                 if abs(p["pearson_r"]) >= 0.9999
+                 and not (p["a"] in carried and p["b"] in carried)]
+        assert not exact, (
+            "an engineered column duplicates another exactly; remove it rather "
+            "than documenting it", exact)
+
+    def test_the_scan_covers_carried_columns_too(self, summary) -> None:
+        """The first version scanned only the columns this module created, so
+        `age_at_prediction_date` ~ `age_at_league_year_end` at r = 1.000 was
+        never noticed — both are carried, so neither was compared with the
+        other. It surfaced in Phase 5 as a variance inflation factor of 1.5e15.
+        """
+        carried = set(CARRIED)
+        pairs = summary["near_duplicate_feature_pairs"]
+        assert any(p["a"] in carried and p["b"] in carried for p in pairs), (
+            "the scan is not reaching the carried columns")
 
     def test_the_known_near_duplicates_are_still_the_known_ones(self, summary) -> None:
-        """Brief §19's audit belongs to Phase 5, but a NEW pair above 0.95
-        appearing without anyone noticing is how it gets skipped."""
+        """A NEW pair appearing unnoticed is how brief §19's audit gets skipped.
+        These are the ones that have been looked at and explained."""
         found = {tuple(sorted((p["a"], p["b"])))
                  for p in summary["near_duplicate_feature_pairs"]}
         expected = {
+            # Carried, and legitimately both in the panel. Phase 5's design
+            # matrix keeps only one of each.
+            ("age_at_league_year_end", "age_at_prediction_date"),
+            ("multi_club_season", "n_teams"),
+            ("exclude_from_team_adjusted", "n_teams"),
+            ("exclude_from_team_adjusted", "multi_club_season"),
+            ("salary_season", "season"),
+            ("age_at_prediction_date", "age_squared"),
+            ("age_at_league_year_end", "age_squared"),
+            ("base_salary", "guaranteed_compensation"),
+            ("minutes_played", "minutes_share_of_available"),
+            ("salary_is_for_feature_season", "salary_season_lag"),
+            # Engineered, and explained in METHODOLOGY §12.4.
             ("ga_interrupting_p90", "ga_interrupting_p90_padj"),
             ("minutes_played_trailing_3y_mean",
              "minutes_share_of_available_trailing_3y_mean"),

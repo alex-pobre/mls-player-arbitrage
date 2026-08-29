@@ -142,8 +142,13 @@ def build(cfg: Config) -> tuple[pd.DataFrame, dict]:
 
     pop = frame["in_population"]
     summary = {
+        # Scanned over the carried columns as well as the engineered ones.
+        # The first version looked only at what this module created, which is
+        # why `age_at_prediction_date` ~ `age_at_league_year_end` at r = 1.000
+        # survived into Phase 5's design matrix -- both are carried, so neither
+        # was ever compared with the other.
         "near_duplicate_feature_pairs": near_duplicate_pairs(
-            frame[pop], feature_columns),
+            frame[pop], list(CARRIED) + feature_columns),
         "built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "as_of_date": str(cfg.as_of_date),
         "overlay_enabled": cfg.overlay_enabled,
