@@ -8,16 +8,20 @@ number that looks like skill and is an artefact. Each of those has a test.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from src.evaluation import (backtest, growth_target, oos, opportunity,
-                            robustness, signals, undervaluation)
+from src.evaluation import (backtest, coverage, growth_target, oos,
+                            opportunity, power, robustness, signals,
+                            undervaluation)
 from src.models import design, diagnostics, validation
 from src.utils.config import load_config
 
 cfg = load_config()
+ROOT = Path(__file__).resolve().parents[1]
 PANEL = cfg.path("processed") / "oos_predictions.parquet"
 
 requires_panel = pytest.mark.skipif(
@@ -848,3 +852,162 @@ class TestGrowthTargetResults:
         result = self._result()
         assert set(result["by_target"]) == set(
             cfg.require("evaluation", "exploration", "targets"))
+
+
+# --------------------------------------------------------------------------
+# Phase 6c -- detection floor and coverage gap, METHODOLOGY §21
+# --------------------------------------------------------------------------
+
+class TestDetectionFloor:
+    def test_a_larger_spread_needs_a_larger_effect_to_detect(self) -> None:
+        tight = power.paired_mde(np.array([0.1, 0.11, 0.09, 0.10, 0.10]))
+        loose = power.paired_mde(np.array([0.1, 0.9, -0.7, 0.4, -0.2]))
+        assert loose["mde"] > tight["mde"]
+
+    def test_more_pairs_lower_the_floor(self) -> None:
+        rng = np.random.default_rng(4)
+        values = rng.normal(0, 0.3, 40)
+        few = power.paired_mde(values[:5])
+        many = power.paired_mde(values)
+        assert many["mde"] < few["mde"]
+
+    def test_too_few_pairs_yields_no_floor_rather_than_a_confident_one(self) -> None:
+        """Two folds cannot support a floor. Returning one anyway is how a thin
+        stratum comes to look like a strong result."""
+        out = power.paired_mde(np.array([0.05, 0.07]))
+        assert out["usable"] is False
+        assert out["n"] == 2
+
+    def test_the_floor_carries_its_own_interval(self) -> None:
+        """The sd is estimated on n-1 degrees of freedom, so at n=5 the floor is
+        itself very uncertain. A point estimate would hide that."""
+        out = power.paired_mde(np.array([0.1, -0.3, 0.2, 0.0, 0.4]))
+        low, high = out["mde_ci"]
+        assert low < out["mde"] < high
+        assert high / low > 2, "at five pairs the interval should be wide"
+
+    def test_the_assumptions_travel_with_the_number(self) -> None:
+        out = power.paired_mde(np.array([0.1, -0.3, 0.2, 0.0, 0.4]))
+        assert out["alpha"] == 0.05 and out["power"] == 0.80
+        assert "sd_of_differences" in out and "t_multiplier" in out
+
+    def test_the_player_level_bound_is_labelled_optimistic(self) -> None:
+        """It assumes independent players, and they are not."""
+        out = power.two_sample_mde(0.88, 100)
+        assert "OPTIMISTIC" in out["caveat"]
+
+    def test_reader_units_convert_log_points_to_a_value_difference(self) -> None:
+        out = power.in_reader_units(np.log(2.0), 1_000_000.0, 20)
+        assert out["end_value_multiple"] == pytest.approx(2.0, abs=1e-3)
+        assert out["end_value_pct_difference"] == pytest.approx(100.0, abs=0.1)
+        assert out["illustrative_portfolio_difference_eur"] == pytest.approx(
+            20_000_000.0, rel=1e-3)
+
+    def test_the_value_figure_is_not_presented_as_a_return(self) -> None:
+        out = power.in_reader_units(0.5, 500_000.0, 20)
+        assert "illustration" in out["caveat"] and "not a valuation" in out["caveat"]
+
+    def test_a_high_floor_is_reported_as_a_limitation_not_a_pass(self) -> None:
+        """The verdict must say what a high floor means. Reporting the number
+        without it would let a reader take the null as conclusive."""
+        ordering = {"comparisons": [{
+            "treatment": "model_predicted_mv_growth", "control": "cheapest",
+            "paired": power.paired_mde(np.array([-0.3, 0.3, -0.2, 0.0, 0.5])),
+            "mde_in_reader_units": power.in_reader_units(0.5, 675_000.0, 20)}]}
+        h = power.headline(ordering)
+        assert h["usable"] and "cannot rule out a useful one" in h["verdict"]
+
+
+@pytest.mark.skipif(not (cfg.path("reports") / "detection_floor.json").exists(),
+                    reason="detection floor not computed")
+class TestDetectionFloorResults:
+    @staticmethod
+    def _result() -> dict:
+        import json
+        return json.loads((cfg.path("reports") / "detection_floor.json")
+                          .read_text(encoding="utf-8"))
+
+    def test_it_is_labelled_post_hoc(self) -> None:
+        assert self._result()["post_hoc"] is True
+
+    def test_the_design_detects_the_large_effects_it_should(self) -> None:
+        """A floor calculation that showed the design detecting nothing would be
+        evidence the calculation was wrong, not that the design was useless."""
+        comparisons = self._result()["ordering_arm"]["comparisons"]
+        versus_random = next(c for c in comparisons if c["control"] == "random")
+        assert versus_random["paired"]["observed_p_two_sided"] < 0.05
+
+    def test_the_headline_sentence_states_its_power_level(self) -> None:
+        sentence = self._result()["headline"]["sentence"]
+        assert "80% power" in sentence
+        assert "log points" in sentence
+
+    def test_the_sentence_appears_beside_the_negative_finding(self) -> None:
+        """§6c requires it adjacent to the finding, not in an appendix."""
+        for name in ("EXECUTIVE_SUMMARY.md", "MODEL_CARD.md"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            assert "0.54 log points" in text, name
+            assert "cannot rule out a useful one" in text or \
+                   "cannot tell you whether it has a useful one" in text, name
+
+
+class TestCoverageGap:
+    def test_a_growth_signal_gets_no_level_variant(self) -> None:
+        """§6c: if a variant is not coherent, say so and do not construct one."""
+        for name in ("trajectory_signal", "playing_time_growth"):
+            spec = coverage.VARIANT_COHERENCE[name]
+            assert spec["coherent"] is False
+            assert spec["reason"]
+
+    def test_the_level_based_signal_is_the_one_marked_coherent(self) -> None:
+        assert coverage.VARIANT_COHERENCE["age_curve_deviation"]["coherent"] is True
+
+    def test_first_season_rows_are_identified_without_nulls_leaking_through(self) -> None:
+        panel = pd.DataFrame({"is_first_observed_season": [True, False, None]})
+        mask = coverage.first_season_mask(panel)
+        assert mask.tolist() == [True, False, False]
+        assert mask.dtype == bool
+
+
+@pytest.mark.skipif(not (cfg.path("reports") / "coverage_gap.json").exists(),
+                    reason="coverage gap not computed")
+class TestCoverageGapResults:
+    @staticmethod
+    def _result() -> dict:
+        import json
+        return json.loads((cfg.path("reports") / "coverage_gap.json")
+                          .read_text(encoding="utf-8"))
+
+    def test_the_uncovered_population_is_reported_as_materially_different(self) -> None:
+        """If it were the same population the gap would be a completeness
+        problem. It is not, and the numbers have to be in the document."""
+        contrast = self._result()["population_contrast"]
+        first = contrast["first_season"]["obs_log_mv_growth_mean"]
+        rest = contrast["not_first_season"]["obs_log_mv_growth_mean"]
+        assert first > rest
+        assert (contrast["first_season"]["target_mv_doubled_t2_mean"]
+                > contrast["not_first_season"]["target_mv_doubled_t2_mean"])
+
+    def test_the_change_based_signals_cover_none_of_it(self) -> None:
+        for row in self._result()["coverage_by_signal"]:
+            if row["signal"] in ("trajectory_signal", "playing_time_growth"):
+                assert row["coverage_first_season"] == 0.0
+
+    def test_a_thin_stratum_reports_that_its_floor_is_not_computable(self) -> None:
+        """The first-season stratum carries the larger estimate and two folds.
+        Reporting the estimate without that would be the whole trap."""
+        stratified = self._result()["stratified_nested_tests"]["age_curve_deviation"]
+        thin = stratified["first_season"]["by_outcome"]["mv_growth_t2"]
+        assert thin["folds_scored"] <= 3
+        assert thin["detection_floor"] is None
+        assert "NOT COMPUTABLE" in thin["detection_floor_status"]
+
+    def test_the_better_first_season_result_is_reported_not_buried(self) -> None:
+        """§6c: a variant performing better on the first-season population is a
+        material finding and must be as prominent as a null."""
+        reading = self._result()["stratified_reading"]["age_curve_deviation"]
+        assert "LARGER" in reading["reading"]
+        assert "not established" in reading["reading"]
+
+    def test_what_remains_uncovered_is_stated(self) -> None:
+        assert "remain blind" in self._result()["what_remains_uncovered"]

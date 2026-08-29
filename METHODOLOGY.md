@@ -1718,6 +1718,142 @@ intervals around the same conclusion.
 
 ---
 
+## 21. Phase 6c — the detection floor and the coverage gap
+
+**Post-hoc throughout**, reported alongside the pre-registered Phase 6 result and
+the Phase 6b exploration. Neither part re-specifies anything, and neither
+searches for a positive finding: both exist to say more precisely what the
+negative one does and does not establish.
+
+### 21.1 Part 1 — what this design could have seen
+
+The project's central claim is a negative, and the standing objection to a
+negative is that the evaluation lacked the power to see a real but modest edge.
+That objection deserves a number.
+
+**Assumptions**, stated because the result means nothing without them: two-sided
+α = 0.05, power = 0.80, a paired *t* test on season-level differences — paired
+because both portfolios are drawn from the same population in the same year and
+face the same market — with the standard deviation estimated from those same
+five differences, on four degrees of freedom. The floor therefore has its own
+confidence interval, and it is wide.
+
+| Comparison | Observed | **Detection floor** | Floor's 95% interval | Floor ÷ observed | *p* |
+| --- | ---: | ---: | :---: | ---: | ---: |
+| model vs `cheapest` | +0.041 | **0.540** | [0.32, 1.55] | **13.3×** | 0.79 |
+| Opportunity Score vs `cheapest` | −0.072 | 0.378 | [0.23, 1.09] | 5.3× | 0.52 |
+| model vs `random` | +1.015 | 0.437 | [0.26, 1.25] | 0.43× | **0.001** |
+| `age_curve_deviation` vs `cheapest` | −1.017 | 0.419 | [0.25, 1.20] | 0.41× | **0.001** |
+
+**The sentence this produces, and it belongs beside the finding rather than in
+an appendix:** *given this design, an edge smaller than 0.54 log points of
+market-value growth — a 72% difference in end-of-window value — would not have
+been distinguishable from zero.* On a twenty-player portfolio at the median
+selected market value of €675,000 that is roughly €9.7m, as an illustration with
+the arithmetic shown rather than as a valuation.
+
+**This lands badly for the evaluation and is reported as it landed.** The floor
+is thirteen times the effect in question. **This design can rule out a large edge
+and cannot rule out a useful one**, so the negative finding means *no large
+effect was detectable*, not *no effect exists* — a limitation of the evaluation,
+not a property of the signal.
+
+The design is not powerless, which matters for reading the above: it separates
+the model from random selection at *p* = 0.001, and it separates the
+ageing-curve ordering from the cheapest-players rule at *p* = 0.001 in the other
+direction. It has power for large effects and none for the one at issue.
+
+A player-level calculation gives 0.351 on 99 players per strategy. It assumes
+independent players and they are not — the same players recur across seasons and
+the two portfolios overlap — so it is an **optimistic bound**, reported as one
+rather than averaged with the honest figure.
+
+### 21.2 The fit-increment arm, and a critique of §17.1 it surfaces
+
+The nested tests are better powered relative to their effects — floors of 0.006
+to 0.035 against increments up to +0.063 — and not uniformly. Selected:
+
+| Signal | Outcome | Observed | Floor | Above its floor? |
+| --- | --- | ---: | ---: | :---: |
+| `comp_model_margin` | compensation growth | +0.0631 | 0.0311 | **yes** |
+| `pred_log_mv_growth` | market-value growth | +0.0445 | 0.0346 | **yes** |
+| `age_curve_deviation` | market-value growth | +0.0318 | 0.0234 | **yes** |
+| `comp_model_margin` | market-value growth | +0.0233 | 0.0254 | no |
+| `comp_residual` | market-value growth | +0.0105 | 0.0293 | **no** |
+
+**§17.1's materiality line of 0.01 sits below the detection floor for 12 of 16
+comparisons.** The pre-registered rule is a *sign* test — a positive mean and
+four of five folds positive — not a magnitude test, so it can and does award PASS
+to effects this design could not distinguish from zero. `comp_residual` on
+market-value growth is the clearest case: a PASS in §17.1, and an effect a third
+the size of its own floor.
+
+That is a criticism of a criterion this project wrote and committed before seeing
+any result, and only a power calculation surfaces it. It does not invalidate the
+Phase 6 verdicts — they were applied as written, which is the point of writing
+them first — but any future pre-registration in this project should pair a
+fold-count rule with a magnitude floor computed from the design.
+
+### 21.3 Part 2 — the first-season coverage gap
+
+Phase 6b found the two composite signals null in a player's first observed MLS
+season. Phase 6c measures what that costs.
+
+**It is not a random 22% of the population.**
+
+| | First season | Every other season |
+| --- | ---: | ---: |
+| Rows in the scored folds | 535 | 1,907 |
+| Mean age | 25.5 | 27.7 |
+| Mean log market-value growth | **+0.101** | **−0.148** |
+| Breakout rate | **0.281** | **0.160** |
+| Fee-bearing sale rate | 0.202 | 0.185 |
+
+The population the change-based signals cannot see **appreciates where the rest
+declines and breaks out at nearly twice the rate.** A signal blind to it is not
+merely less complete; it is blind in the one place the question is live, and its
+null verdict is a verdict about the other population. Every Phase 6b null is now
+stated that way.
+
+**What was closed.** `age_curve_deviation` is level-based — this season's
+production against a curve fitted on earlier seasons' players — so a first MLS
+season supplies everything it needs. It already reaches **94.4%** of those rows,
+essentially its coverage everywhere else, and evaluated on that stratum
+separately:
+
+| Stratum | Outcome | Increment | Folds | Direction | Detection floor |
+| --- | --- | ---: | :---: | :---: | --- |
+| first season | market-value growth | **+0.0674** | 2/2 | 2/2 | **not computable** |
+| first season | breakout | **+0.0142** | 2/2 | 2/2 | **not computable** |
+| not first season | market-value growth | +0.0231 | 4/4 | 4/4 | 0.0209 — **cleared** |
+| not first season | breakout | +0.0030 | 3/4 | 4/4 | 0.0060 — not cleared |
+
+**The signal is roughly three times larger on the population the others cannot
+see.** That is a material finding about the coverage gap and is reported as
+prominently as a null would have been.
+
+**And it is measured on two folds.** Splitting the population splits the folds,
+and two is too few to compute a detection floor at all — so the larger estimate
+is *suggestive and not established*, while the smaller non-first-season increment
+of +0.0231 does clear its floor of 0.0209 and is. Part 1 is applied to Part 2
+here rather than kept in its own section, because a thin stratum with a large
+point estimate is exactly what a detection floor exists to catch.
+
+**What was not closed, and why no variant was built.** Trajectory and
+playing-time growth are differences across consecutive seasons: the change *is*
+the signal. A level substitute — current production, or a first-season minutes
+share — would be a different signal wearing the same name, and would appear to
+close a gap that stayed open. None was constructed.
+
+**What remains uncovered.** Both composite signals remain blind to every
+first-season player: 22% of the scored population, and the half of it that
+appreciates. Their Phase 6b null verdicts apply to the covered population
+specifically. Closing this needs data the project does not have — a player's
+record before he arrives in MLS — which is the same conclusion §20.6 reaches from
+the other direction.
+
+---
+
 ## Reproduction
 
 ```
@@ -1748,6 +1884,8 @@ python -m src.evaluation.opportunity          # the score, and who it can score
 python -m src.evaluation.backtest             # brief section 29
 python -m src.evaluation.robustness           # brief sections 34 and 48
 python -m src.evaluation.growth_target        # Phase 6b Part B, POST-HOC
+python -m src.evaluation.power                # Phase 6c Part 1, POST-HOC
+python -m src.evaluation.coverage             # Phase 6c Part 2, POST-HOC
 python -m src.evaluation.report               # -> reports/business_evaluation.md
 pytest
 ```
