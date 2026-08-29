@@ -44,6 +44,21 @@ plausible event intervals and classified before contributing to any count.
 Full column-level detail: [DATA_DICTIONARY.md](DATA_DICTIONARY.md). Leakage
 verdict per column: [LEAKAGE_AUDIT.md](LEAKAGE_AUDIT.md).
 
+**80 engineered features**, in `data/processed/model_frame.parquet`: per-90
+rates rather than totals, goals-added above a positional average, availability
+against the club's own fixture count, team context, a possession-adjusted
+defensive rate, a separate goalkeeper set, trajectory lags and deltas, and an
+expanding-window age curve. Two properties are worth stating on the card rather
+than only in the methodology:
+
+* **Goalkeepers and outfielders never share a scale.** Outfield columns are null
+  for keepers and goalkeeper columns null for everyone else, enforced on the
+  table itself. Any ranking that mixes them is a bug, not a judgement call.
+* **Team-relative features are null for a multi-club season.** ASA pools those
+  seasons across clubs and publishes no per-club minutes split, so a
+  team-relative quantity has no referent there. It is left missing rather than
+  approximated.
+
 | Group | Source | Coverage |
 | --- | --- | --- |
 | Performance, playing time, position | American Soccer Analysis | ~100%, 2015–2025 |
@@ -51,6 +66,7 @@ verdict per column: [LEAKAGE_AUDIT.md](LEAKAGE_AUDIT.md).
 | Market value | Transfermarkt CC0 redistribution | 65.2% of the modelling population at the prediction date |
 | Transfer history | Transfermarkt CC0 redistribution | interval-classified; ambiguous events excluded |
 | Roster status | *Derived proxies only* — see Limitations | `_estimated`, never observed |
+| Age curve | Derived, expanding window | 78% — null until three prior seasons exist |
 
 Deliberately excluded, with reasons, in [DATA_DICTIONARY.md](DATA_DICTIONARY.md):
 present-day market value, highest-ever market value, contract expiry, current
@@ -60,20 +76,24 @@ club, last season, international caps, ASA's career-season list.
 
 ## Outputs
 
-*Pending — Phase 4 (targets) and Phase 5 (models).*
+*Pending — Phase 5 (models).* The targets they will be fitted against exist and
+are built; what follows is what survived the Phase 4 power checks.
 
-Planned, subject to the power checks in Phase 4:
+| Planned output | Target | Status after Phase 4 |
+| --- | --- | --- |
+| Projected compensation at T+2 / T+3 | `target_log_comp_t2` / `_t3` | Built. 66% / 53% label coverage where the horizon has arrived |
+| Projected market value at T+2 / T+3 | `target_log_mv_t2` / `_t3` | Built. 49% / 43% coverage; T+2 is primary |
+| Breakout probability | `target_comp_doubled_*`, `target_mv_doubled_*` | Built. Base rates 20–36% |
+| Probability of a fee-bearing outbound sale | `target_any_fee_transfer_t2` | Built and **powered** — 425 positives, every fold passing |
+| Probability of a **€1m+** sale | `target_significant_transfer_t2` | Built, **MARGINAL** — reported only with that verdict attached |
+| Probability of a **€5m+** sale | — | **DROPPED.** Not powered; see Limitations §6 |
+| Fee magnitude given a sale | `target_max_transfer_fee_eur_*` | Built, conditional on a sale — a zero fee and no sale are different states |
+| Opportunity Score | — | Phase 6, every component labelled *observed* / *estimated* / *predicted* / *simulated* / *assumed* |
 
-- estimated current market value;
-- projected market value at T+2 and T+3, with prediction intervals;
-- probability of a fee-bearing outbound sale;
-- projected compensation at T+2 and T+3;
-- an interpretable Opportunity Score with every component explicitly labelled
-  *observed*, *estimated*, *predicted*, *simulated* or *assumed*.
-
-Any of these may be dropped if its Phase 4 power check fails. The brief's
-instruction — *"Do not force conclusions when sample sizes are inadequate"* — is
-binding, and reporting a failure is an acceptable outcome.
+One planned output has already been dropped on a power check rather than
+attempted and quietly caveated. The brief's instruction — *"Do not force
+conclusions when sample sizes are inadequate"* — is binding, and reporting a
+failure is an acceptable outcome.
 
 ---
 
@@ -170,7 +190,24 @@ Consequences for anyone using a market-value figure: `matching_method` and
 at all — retained with a reason code, never dropped. See
 `reports/identity_review.md`.
 
-### 6. No league-strength adjustment exists
+### 6. The €5m transfer target is not powered, and is not modelled
+
+Checked before the threshold was chosen, not after. At a €5m threshold the
+smallest rolling-origin test fold holds four positives; the 95% interval on AUC
+at a reference value of 0.70 is [0.41, 0.99], which contains chance, and the
+smallest training fold supports zero predictors at ten events each. **No result
+will be published for a €5m significant-transfer classifier.**
+
+The primary transfer target is *any fee-bearing sale* (425 positives, every fold
+passing). A €1m threshold is retained as a secondary and is reported with its
+MARGINAL verdict — 2 of 5 folds — attached. See
+`reports/transfer_target_power.md`.
+
+Note also that this target is undefined for a player with no Transfermarkt
+record, and that match coverage rises from 30% (2015) to 87% (2023). The early
+folds are thin for a coverage reason, not a modelling one.
+
+### 7. No league-strength adjustment exists
 
 Performance before entry to and after exit from MLS is unobserved for **every
 one** of the 1,036 arrivals and 651 departures in the panel — the input the
@@ -181,7 +218,7 @@ counterpart leagues go missing is decided by league standing itself.
 **No league-strength coefficient is published, and no value or projection is
 adjusted for "league quality".** See `reports/league_strength_scope.md`.
 
-### 7. What the data cannot see at all
+### 8. What the data cannot see at all
 
 Injury and availability history. Contract length and expiry. Transfer type
 (fee = 0 conflates free, loan, out-of-contract and undisclosed — there is no
@@ -189,7 +226,7 @@ Injury and availability history. Contract length and expiry. Transfer type
 counting statistics. Loan status. Anything a scout observes in person:
 temperament, adaptation, injury risk, tactical fit, character.
 
-### 8. Prediction-date caveat
+### 9. Prediction-date caveat
 
 Every feature assumes a 1 February of T+1 prediction date, which is only
 defensible because season-T aggregates are complete by then. Any move to

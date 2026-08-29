@@ -230,9 +230,21 @@ Validated in both directions:
 The recall figure says the flag fires when it should. The over-identification
 figure says what it actually measures. Targeted Allocation Money buys a
 player's budget charge down below the maximum, and guaranteed compensation is
-not a budget charge, so **this is a compensation tier and not a DP proxy**. The
-field name says `high_earner` for that reason, and reporting the 85% is what
-keeps the `_estimated` label from being decorative.
+not a budget charge, so **this is a compensation tier and not a DP proxy.**
+
+**The field was renamed in Phase 4, at the gate's instruction.** It was
+`is_high_earner_estimated` through Phase 3. That name was accurate and still
+too easy to promote in a sentence: "high earner" invites a reader to supply the
+league's own word for a high earner, and the `_estimated` suffix does not stop
+them. The name now states the arithmetic — compensation above the maximum
+budget charge — so the sentence that misuses it has to misuse it visibly.
+
+**Binding on §35 and on every later phase.** The MLS-specific analysis (brief
+§35) must not treat this field as designation. A flag that fires on 85% of
+club-seasons above a three-player limit is not identifying three players; using
+it to count Designated Players, to estimate DP spend, or to describe a club's
+roster construction would misdescribe five sixths of the clubs in the panel.
+What it supports is a compensation-tier split, which is what it measures.
 
 ---
 
@@ -494,21 +506,211 @@ and the write-up says so plainly.
 
 ---
 
-## 12. Phase 4+ — not yet implemented
+## 12. Feature engineering
 
-Recorded so their absence is deliberate rather than an omission.
+`python -m src.features.build_model_frame` → `data/processed/model_frame.parquet`.
 
-- **Feature engineering** (brief §13, §14): per-90 rates, age curves, trajectory
-  deltas, availability, team-relative and possession-adjusted metrics, a
-  separate goalkeeper feature set. Each will need a registry entry; the coverage
-  guard fails until it has one.
-- **Target construction** (§17): the panel carries observability bookkeeping
-  only. The transfer-threshold power check is pre-registered with a stated
-  willingness to report failure.
-- **Modelling and temporal validation** (§22, §24), **multicollinearity
-  diagnostics** (§19), **ablation** (§33), **uncertainty** (§27).
-- **Business evaluation, undervaluation signal, Opportunity Score** (§29–§31).
-- **Dashboard, scouting layer, comparable players** (§36–§39).
+**Two tables, deliberately.** `prediction_points` is the point-in-time raw
+material and is not rebuilt when a feature idea changes; `model_frame` is that
+table plus 80 engineered features and 16 targets. The dating discipline every
+later phase depends on lives in the first table, and keeping it there means no
+feature experiment can put it at risk. Both are coverage-guarded: a column in
+either with no registry entry fails the build.
+
+### 12.1 What is built
+
+| Family | Columns | Note |
+| --- | ---: | --- |
+| Outfield per-90 rates | 16 | Rates, never totals — a total is minutes in disguise |
+| Passing | 8 | ASA's `p100` normalisation kept as published |
+| Goals added above average | 7 | Above average, not raw; that benchmark is what makes a centre-back's passing comparable to a winger's |
+| Availability | 3 | Denominated by the club's own fixture count, not a nominal 34 |
+| Team context and possession | 6 | Null for a pooled multi-club season |
+| Goalkeeper set | 14 | A separate scale, not a special case |
+| Career shape and trajectory | 19 | Lags, deltas, trailing means |
+| Monetary growth | 4 | Log growth; the market-value pair carries a circularity warning |
+| Age curve | 3 | Expanding-window peak estimate |
+
+### 12.2 The four rules that shape it
+
+**Rates, not totals.** Minutes travel as their own feature so a model can weigh
+"good" against "played a lot" rather than being handed their product.
+
+**A season-T aggregate needs no as-of join.** A finished season has a finished
+box score and no part of it arrives later. This is safe *because* the prediction
+date is 1 February of T+1 and would be unsafe under a mid-season convention; the
+leakage audit says so on every one of these columns rather than once.
+
+**Team-relative features are null for a multi-club season, never approximated.**
+ASA pools those seasons and publishes no per-club minutes split, so "his share of
+his team's expected goals" has no referent. Phase 3 recorded the decision in
+`exclude_from_team_adjusted`; Phase 4 enforces it, and a test checks the artifact.
+
+**Goalkeepers are a separate feature set.** Outfield columns are null for
+keepers and goalkeeper columns null for everyone else, enforced on the table
+itself, so nothing can rank a keeper against a striker on a scale neither of
+them shares.
+
+### 12.3 Where a leak would have been easiest, and what stops it
+
+A lag is a `shift`, and a `shift` in the wrong direction is a time machine that
+produces a column of entirely plausible numbers. Every trajectory column goes
+through one function, `trajectory.lag_within_player`, which refuses a negative
+period and refuses an unsorted frame. Two tests check the direction on the built
+artifact rather than on a fixture: one reconstructs the lag independently, and
+one asserts that no lagged column systematically equals the *following* season.
+
+The age curve is the subtler case. Brief §13 asks for age curves, and fitting a
+peak on the finished panel would hand a 2016 row a summary of its own future.
+`position_peak_age_estimated` is an expanding-window quantity: at feature season
+T it sees only seasons < T, is null until three have accumulated, and is
+therefore **worse in 2018 than in 2024**. That is the honest state of the world
+rather than a defect. Coverage: 78% of rows.
+
+**A gap breaks a lag rather than spanning it.** A player seen in 2017 and again
+in 2021 has no "previous season" worth the name;
+`seasons_since_previous_observation` carries the gap so staleness is a feature
+instead of a silent misdescription.
+
+### 12.4 League strength: still none
+
+Phase 3 established the adjustment is infeasible here — zero of 1,036 arrivals
+and 651 departures have performance observed on both sides, and the obvious
+fallback is selected on league standing by the club table's first-tier-only
+coverage. **No coefficient is invented and no feature is adjusted for "league
+quality."** Recorded in `config/config.yaml` as
+`features.league_strength_adjustment: none` and asserted by a test, so its
+absence is a decision rather than a gap someone later fills with a guess.
+
+---
+
+## 13. Targets
+
+`src/features/targets.py`. Both tracks, built last and in a module of their own
+so that no feature can be computed from a frame with a target in it.
+
+### 13.1 Coverage, reported against the horizon rather than the panel
+
+A null before the horizon arrives means "not yet"; a null after it means "did not
+happen". Pooling them would make Track 1 look half-covered when its real gap is
+players who left the league. Coverage below is over rows whose horizon **has**
+arrived, in the modelling population.
+
+| Target | Coverage | Positive rate |
+| --- | ---: | ---: |
+| `target_log_comp_t2` | 66.2% of 4,302 | — |
+| `target_comp_doubled_t2` | 66.2% | 21.0% |
+| `target_log_comp_t3` | 52.7% of 3,700 | — |
+| `target_comp_doubled_t3` | 52.7% | 35.6% |
+| `target_log_mv_t2` | 49.1% of 4,302 | — |
+| `target_mv_doubled_t2` | 49.0% | 19.6% |
+| `target_log_mv_t3` | 43.0% of 3,700 | — |
+| `target_mv_doubled_t3` | 42.8% | 23.5% |
+| `target_any_fee_transfer_t2` | 40.0% | 24.7% |
+| `target_significant_transfer_t2` | 40.0% | 11.2% |
+
+**Track 1's target coverage is 66%, not "near-complete".** §11 describes Track 1
+as having near-complete coverage, and that is true of the *feature* side —
+98.7% of panel rows carry a compensation observation. The target side is
+different: a compensation figure for season T+2 exists only if the player is
+still in MLS in T+2, and a third of them are not. That missingness is exit from
+the league, which is an outcome the survivorship analysis already measures, not
+a data gap. It is stated here because "near-complete coverage" was the phrase
+that recommended Track 1 at the Phase 1 gate, and it does not describe the
+labels.
+
+### 13.2 Rules
+
+- **Nulls are never imputed.** Target missingness is itself an outcome (brief
+  §12, §46) and filling it would silently condition the model on survival.
+- **Doubling is measured against the prediction-date value**, which is the
+  feature the model is given — not against the season-T value, which would make
+  the target partly a function of a staleness the model cannot see.
+- **Transfer targets count only events wholly inside the window.** An event
+  whose plausible interval straddles either edge is excluded and counted in
+  `transfer_target_ambiguous_t{k}`, using the same interval machinery as the
+  feature side. A transfer that may or may not have happened by T+2 cannot be a
+  label for T+2.
+- **A zero fee is censored, not free.** Transfermarkt records an undisclosed fee
+  as 0, so "any fee-bearing sale" and "a sale above a threshold" are different
+  questions and are kept apart. Fee magnitude is carried separately and is
+  meaningful only conditional on a sale — brief §18's hurdle structure.
+
+---
+
+## 14. The transfer-threshold power check
+
+`python -m src.features.target_power` → `reports/transfer_target_power.md`.
+
+DISCOVERY §9.2 raised this before any model existed and left it open at the
+Phase 1 gate. It is settled here, and settled **before** the threshold was
+chosen — running it afterwards would have made it a justification rather than a
+test.
+
+**How power is measured.** The classifier's job is ranking a shortlist, so the
+question is how precisely AUC could be estimated in each rolling-origin test
+fold at a reference value of 0.70. Hanley–McNeil's variance gives that from the
+class counts alone, before any model exists. A fold passes when the 95% interval
+half-width is ≤ 0.10, keeping the interval clear of 0.5. The classical
+ten-events-per-predictor rule bounds the training side.
+
+The observed **median in-window fee is €790k**, over the 1,720 prediction points
+whose T+2 target is defined — not over the players' whole transfer histories,
+which would justify a threshold against a different market.
+
+| Threshold | Positives | Folds passing | Worst fold | Predictors supported | Verdict |
+| --- | ---: | ---: | ---: | ---: | --- |
+| any fee > 0 | 425 | 5/5 | 39 positives | 5 | **PASS** |
+| €500k | 264 | 3/5 | 24 | 2 | MARGINAL |
+| €1m | 193 | 2/5 | 18 | 2 | MARGINAL |
+| €2m | 132 | 1/5 | 8 | 1 | MARGINAL |
+| €5m | 70 | 0/5 | 4 | 0 | **FAIL** |
+
+**Decisions taken from this table.**
+
+1. **€5m is confirmed infeasible and will not be modelled.** Zero folds support
+   it and the smallest training fold supports zero predictors. This is the
+   failure DISCOVERY §9.2 pre-registered a willingness to report.
+2. **`target_any_fee_transfer_t2` becomes the primary transfer target** — the
+   only variant every fold supports. DISCOVERY's option 2.
+3. **€1m is retained as a secondary**, with its MARGINAL verdict recorded in
+   `config/config.yaml` beside the threshold itself. It is reported with that
+   verdict attached and never as a headline.
+
+**The denominator is matched players only**, because an unmatched player cannot
+be observed moving and counting him as a negative would dilute the base rate
+with rows the label never described. Match coverage rises from 30% (2015) to 87%
+(2023), so the early folds are thin for a coverage reason rather than a
+modelling one, and the report tabulates it.
+
+---
+
+## 15. Pre-registered acceptance criterion for the Phase 5 gate
+
+Recorded here, before any model exists, because a criterion written after seeing
+the results is not a criterion.
+
+**Track 1 must beat the naive previous-salary baseline out of sample, not merely
+report alongside it.** DISCOVERY §8.2 flagged the hazard: compensation is
+mechanically related to its own past through contracts, raises and options, so a
+model that predicts next year's salary from this year's will look strong while
+containing no information about players. §10's contamination diagnostic then
+*relocated* rather than dissolved the problem — salary's incremental R² over
+performance is **0.350 on the compensation target against 0.087 on market
+value**, the opposite of the direction the naive contamination story predicts,
+and that 0.350 is mostly mechanical persistence.
+
+The criterion, stated as it will be applied:
+
+| Requirement | Reference point |
+| --- | --- |
+| Track 1 model beats `previous guaranteed compensation` on held-out folds | The baseline must be fitted and reported, not asserted |
+| Reported as incremental R² over the baseline, per fold, not pooled | Fold-level variance is the point with 8–9 cohorts |
+| **0.087** is the stated reference for what salary adds on Track 2 | If a Track 1 model's entire margin over the baseline is smaller than the mechanical component, say so |
+
+If the Track 1 model does not beat the baseline, that is the result and it will
+be reported as one. The compensation track exists because it is the statistically
+better-powered of the two, not because it is expected to flatter the project.
 
 ---
 
@@ -530,6 +732,8 @@ python -m src.features.validate_prediction_date
 python -m src.features.missingness
 python -m src.features.league_strength_scope
 python -m src.features.salary_contamination
+python -m src.features.target_power           # BEFORE the threshold is chosen
+python -m src.features.build_model_frame
 python -m src.features.registry
 pytest
 ```

@@ -131,7 +131,7 @@ cheap players" before anything is claimed for it.
 
 ## 11. What has been found so far
 
-These are Phase 1–3 findings about the *data*, and several of them changed the
+These are Phase 1–4 findings about the *data*, and several of them changed the
 project's scope.
 
 **Market value is the binding constraint, not performance.** Performance and
@@ -139,6 +139,25 @@ compensation are complete from 2013 under one stable player ID. Market value is
 not. That inverted the expected shape of the project: the statistically deep
 track is compensation progression, and market value is a shallower, openly
 caveated overlay.
+
+**The €5m transfer target is not powered, and will not be modelled.** This was
+pre-registered as a risk before any model existed and checked before the
+threshold was chosen. Across rolling-origin folds, the smallest test fold at a
+€5m threshold holds **four positives**, giving a 95% interval on AUC of
+[0.41, 0.99] — an interval that contains chance — and the smallest training fold
+supports **zero** predictors at ten events each. The only variant every fold
+supports is *any fee-bearing sale* (425 positives, 5/5 folds). €1m survives as a
+secondary with a MARGINAL verdict recorded beside it. The brief asks that
+inadequate sample sizes be reported rather than worked around; this is that
+report.
+
+**Track 1's coverage advantage is smaller than the phrase that recommended it.**
+Compensation is near-complete as a *feature* — 98.7% of panel rows carry one.
+As a *label* two seasons on it is **66%**, because a compensation figure for
+season T+2 exists only if the player is still in MLS in T+2. The missing third
+is exit from the league, an outcome the survivorship analysis already measures,
+not a gap in the data. Track 1 remains the better-powered track; it is not the
+near-complete one.
 
 **Roughly 30% of MLS regulars cannot be matched to Transfermarkt, and that is a
 coverage property, not a matching failure.** Of the largest non-matching bucket,
@@ -250,13 +269,24 @@ answer.
 
 ## 15. What should be investigated next
 
-*Pending completion.* Two items are already fixed:
+*Pending completion.* Three items are already fixed:
 
-1. **The fuzzy and name-only matching tiers should probably not be
-   auto-accepted.** They contribute 10 players — 0.5pp of the match rate — and
-   an estimated 8 of them are wrong. Requiring a shared *surname* rather than
-   any shared token would additionally have caught all three bad token matches.
-2. **The 2020 season is atypical on several axes at once** — COVID-shortened, a
+1. **Track 1 must beat the naive previous-salary baseline, not report alongside
+   it.** Pre-registered as a Phase 5 gate condition before any model exists,
+   because a criterion written after seeing results is not a criterion.
+   Compensation is mechanically related to its own past through contracts and
+   options, so a model predicting next year's salary from this year's will look
+   strong while containing no information about players. Salary's incremental R²
+   is **0.350 on the compensation target against 0.087 on market value** — the
+   0.087 is the stated reference point, and if a Track 1 model's entire margin
+   over the baseline is smaller than the mechanical component, the write-up will
+   say so.
+2. **`comp_above_max_budget_charge_estimated` is a compensation tier, not a DP
+   flag, and the MLS-specific analysis must not treat it as one.** It fires on
+   85% of club-seasons against a three-player limit. Renamed from
+   `is_high_earner_estimated` in Phase 4 so the sentence that misuses it has to
+   misuse it visibly.
+3. **The 2020 season is atypical on several axes at once** — COVID-shortened, a
    single December MLSPA release rather than the usual two, 466 qualifying
    players. Its inclusion is a judgement call and should run as a documented
    sensitivity arm rather than folding silently into the primary window.

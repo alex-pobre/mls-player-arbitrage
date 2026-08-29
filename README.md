@@ -2,10 +2,11 @@
 
 **A recruitment decision-support system for Major League Soccer.**
 
-> **Status: Phase 3 of 7 complete.** Data foundation built and validated; the
-> point-in-time modelling panel is assembled and audited. No models yet. Results
-> sections will be populated only after the pipeline that produces them has
-> actually run — see [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
+> **Status: Phase 4 of 7 complete.** Data foundation built and validated, the
+> point-in-time panel assembled and audited, and the feature and target layers
+> built on top of it. No models yet. Results sections will be populated only
+> after the pipeline that produces them has actually run — see
+> [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
 
 ---
 
@@ -79,6 +80,7 @@ Established empirically in Phase 1 and corrected in Phase 2:
 | Coverage | ~100%, 2013–2026 | 28% (2015) → 92% (2025) |
 | Cohorts at T+3 | 8 | **3** |
 | Entity resolution needed | none | 68.6% matched, zero errors observed in the merged tiers |
+| Target coverage where the horizon has arrived | 66% at T+2 | 49% at T+2 |
 | Survivorship bias | none detected | **confirmed present** |
 
 **The binding constraint is market value, not performance.** Market-value
@@ -142,8 +144,10 @@ python -m src.features.validate_prediction_date  # the four-calendar validation
 python -m src.features.missingness               # brief §12
 python -m src.features.league_strength_scope     # brief §15 feasibility
 python -m src.features.salary_contamination      # brief §32 diagnostic
+python -m src.features.target_power              # run BEFORE choosing a threshold
+python -m src.features.build_model_frame         # features + targets
 python -m src.features.registry                  # regenerates the two audits
-pytest                                           # 175 tests
+pytest                                           # 241 tests
 ```
 
 ASA-only tier (no Transfermarkt):
@@ -171,7 +175,23 @@ it on a future property — being retained in a 2026 snapshot.
 
 **Nothing is silently dropped or silently merged.** Unmatched players keep a
 reason code. Excluded rows are quarantined with a named reason and counted. Only
-an exact name + DOB agreement is accepted without a manual-review flag.
+an exact name + DOB agreement is accepted without a manual-review flag, and a
+matching tier whose measured error rate does not justify merging *proposes* a
+candidate rather than merging it.
+
+**Features and targets live in a second table, not in the panel.**
+`prediction_points` is the point-in-time raw material and is not rebuilt when a
+feature idea changes; `model_frame` is that table plus 80 engineered features
+and 16 targets. Both are coverage-guarded — a column in either with no registry
+entry fails the build — so the leakage audit cannot drift from the tables it
+describes.
+
+**Track 1's target coverage is 66%, not "near-complete".** The compensation
+*feature* is near-complete (98.7% of rows). The compensation *label* two seasons
+on exists only if the player is still in MLS then, and a third are not. That
+missingness is exit from the league — an outcome the survivorship analysis
+measures — rather than a data gap, and it is stated because "near-complete
+coverage" was the phrase that recommended Track 1 in the first place.
 
 **The API truncates silently, so the pipeline asserts against it.** ASA caps any
 response at exactly 10,000 rows with no error and no cursor. Every endpoint is
@@ -200,18 +220,19 @@ counted, excluded from both the feature and target sides, and reported.
 | --- | --- |
 | [DISCOVERY.md](DISCOVERY.md) | Source investigation, architecture, risk analysis, and the Phase 2 corrections (§0.1) |
 | [DATA_SOURCES.md](DATA_SOURCES.md) | Every source: coverage, licensing, limitations; four documented rejections |
-| [METHODOLOGY.md](METHODOLOGY.md) | Prediction-date convention, point-in-time joins, boundary dating, roster proxies, missingness, contamination |
+| [METHODOLOGY.md](METHODOLOGY.md) | Prediction-date convention, point-in-time joins, boundary dating, roster proxies, missingness, contamination, feature engineering, targets, the power check |
 | [LEAKAGE_AUDIT.md](LEAKAGE_AUDIT.md) | *Generated.* Structural defences, column-level audit, monetary audit (§20) |
-| [DATA_DICTIONARY.md](DATA_DICTIONARY.md) | *Generated.* Every panel column, and every field deliberately excluded |
+| [DATA_DICTIONARY.md](DATA_DICTIONARY.md) | *Generated.* Every column of both tables, the identity map's per-tier error rates, and every field deliberately excluded |
 | [MODEL_CARD.md](MODEL_CARD.md) | Intended use, inputs, limitations — written before the model, on purpose |
 | [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) | The findings so far, and what is still pending |
-| [PHASE2_REVIEW.md](PHASE2_REVIEW.md) · [PHASE3_REVIEW.md](PHASE3_REVIEW.md) | Gate reviews |
+| [PHASE2_REVIEW.md](PHASE2_REVIEW.md) · [PHASE3_REVIEW.md](PHASE3_REVIEW.md) · [PHASE4_REVIEW.md](PHASE4_REVIEW.md) | Gate reviews |
 | [PROJECT_BRIEF.md](PROJECT_BRIEF.md) | Original specification |
 | `reports/prediction_date_validation.md` | Generated: the four-calendar validation |
 | `reports/identity_review.md` | Generated: per-tier match error rates, and the accept policy they set |
 | `reports/missingness.md` | Generated: brief §12, and the minutes-threshold sweep |
 | `reports/league_strength_scope.md` | Generated: what §15 can and cannot support |
 | `reports/salary_contamination.md` | Generated: the §32 contamination diagnostic |
+| `reports/transfer_target_power.md` | Generated: is the transfer target adequately powered? |
 | `reports/data_quality.md` | Generated: 23 checks, coverage, missingness |
 | `reports/survivorship_analysis.md` | Generated: exit rates, selection bias |
 | `reports/mlspa_verification.md` | Generated: ASA vs MLSPA reconciliation |
@@ -228,8 +249,8 @@ Still to come: `SCOUTING_FRAMEWORK.md`, `DECISION_FRAMEWORK.md`,
 | 1 | Discovery — sources, risks, architecture | ✅ complete |
 | 2 | Ingestion, entity resolution, data quality | ✅ complete |
 | 3 | Panel construction, leakage audit, feature registry | ✅ complete |
-| 4 | Features and targets | next |
-| 5 | Modelling and temporal validation | |
+| 4 | Features and targets | ✅ complete |
+| 5 | Modelling and temporal validation | next |
 | 6 | Backtest, undervaluation signal, Opportunity Score | |
 | 7 | Dashboard, scouting layer, documentation | |
 

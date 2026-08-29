@@ -4,7 +4,7 @@
 
 Date of investigation: **2026-08-26**
 Status: **Phase 1 gate passed (approved with conditions). Amended during Phase 2
-(§0.1) and Phase 3 (§0.2).**
+(§0.1), Phase 3 (§0.2) and Phase 4 (§0.3).**
 
 Every empirical figure in this document is *observed*, produced by
 `scripts/discovery/probe_sources.py`. Nothing here is estimated from memory or
@@ -245,6 +245,71 @@ recruitment tool exists to look at. **≥500 stays, now as an evidenced choice.*
 
 ---
 
+## 0.3 Resolutions issued during Phase 4
+
+### Resolution 7 — §9.2's transfer threshold, decided by a power check
+
+§9.2 listed three options and left the choice to a gate, with the honest note
+that *"a calibrated, stable classifier is not credible"* at €5m. Phase 4 ran the
+check **before** choosing, because a power check run afterwards is a
+justification. Method: Hanley–McNeil's AUC variance at a reference AUC of 0.70,
+per rolling-origin test fold, with the ten-events-per-predictor rule bounding
+the training side (`reports/transfer_target_power.md`).
+
+| Threshold | Positives | Folds passing | Worst fold | Predictors supported | Verdict |
+| --- | ---: | ---: | ---: | ---: | --- |
+| any fee > 0 | 425 | 5/5 | 39 | 5 | **PASS** |
+| €500k | 264 | 3/5 | 24 | 2 | MARGINAL |
+| €1m | 193 | 2/5 | 18 | 2 | MARGINAL |
+| €2m | 132 | 1/5 | 8 | 1 | MARGINAL |
+| €5m | 70 | 0/5 | 4 | 0 | **FAIL** |
+
+**§9.2's option 1 (€1m) is demoted; option 2 becomes primary.** Discovery
+preferred €1m on the grounds that it gave n=156. It does give n=193 on the
+in-window population, and it still fails 3 of 5 folds — n was the wrong
+diagnostic, because the folds are what a temporal validation actually uses and
+pooling hides them. `target_any_fee_transfer_t2` is the primary transfer target;
+€1m is retained as a secondary with its MARGINAL verdict recorded in
+`config/config.yaml` beside the number.
+
+**§9.2's option 3 is exercised for €5m: it fails, and that is reported.**
+Prediction 4 of §0 was correct.
+
+Two corrections to how §9.2 framed the distribution. It quoted a median of
+€675k and p90 of €6.0m over all transfers involving these players; the relevant
+population is moves **wholly inside a prediction window**, where the median
+largest fee is **€790k** and p90 is **€6.8m**. And the target is undefined for an
+unmatched player, so the base rates are over matched players only — coverage
+that runs 30% (2015) to 87% (2023), which is why the early folds are thin.
+
+### Correction 4 — §9.3's "near-complete coverage" describes Track 1's features, not its labels
+
+§9.3 recommended Track 1 partly on *"near-complete coverage"*. That is true of
+the feature side: 98.7% of panel rows carry a compensation observation. It is
+not true of the target side. A compensation figure for season T+2 exists only if
+the player is still in MLS in T+2, so:
+
+| Track 1 target | Coverage where the horizon has arrived |
+| --- | ---: |
+| `target_log_comp_t2` | **66.2%** of 4,302 rows |
+| `target_log_comp_t3` | **52.7%** of 3,700 rows |
+
+The missing third is exit from the league — an outcome §46's survivorship work
+already measures, not a data gap, and not something to be imputed. Track 1
+remains the better-powered of the two tracks (Track 2's T+2 label coverage is
+49.1%); it is not the near-complete one, and the phrase should not be repeated.
+
+### Resolution 8 — §6's roster proxy renamed so it cannot be promoted
+
+`is_high_earner_estimated` became `comp_above_max_budget_charge_estimated`. The
+old name was accurate and still too easy to promote in a sentence: "high earner"
+invites a reader to supply the league's own word for one, and an `_estimated`
+suffix does not stop them. The flag fires on **85% of club-seasons** against a
+three-Designated-Player limit, so it is a compensation tier; the name now says
+so. Binding on brief §35, which must not treat it as designation.
+
+---
+
 ## 0. Headline conclusions
 
 Five findings drive every design decision below.
@@ -272,6 +337,9 @@ Five findings drive every design decision below.
 4. **The "significant transfer" target is probably underpowered.** Across
    2015–2026 there are **47** outbound MLS moves with a reported fee ≥ €5m and
    **18** ≥ €10m. That is roughly four events per season at the €5m threshold.
+   *Confirmed in Phase 4 and acted on: at €5m, zero of five rolling-origin folds
+   support an AUC claim and the smallest training fold supports zero predictors.
+   The target is dropped rather than modelled with a caveat. See §0.3.*
 
 5. **Transfermarkt's terms forbid both scraping and AI/ML training on its
    content.** The CC0 redistribution is a partial but not complete answer.
