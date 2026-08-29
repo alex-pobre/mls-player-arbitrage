@@ -267,51 +267,137 @@ Lower R², better model. That is why this repository reports margins.
 
 ## Running it
 
+**Verified from a cold clone**: `git archive HEAD` into an empty directory, fresh
+virtual environment, nothing else on disk. Every command below was run in that
+order and every one succeeded. Timings are from that run.
+
+### What you need, and what you do not
+
 Requires **Python 3.12**, pinned deliberately. SHAP, LightGBM and CatBoost wheel
 availability lags the newest CPython, and on Windows a missing wheel means a
 Visual C++ source build.
 
+**No manual data acquisition.** `data/` is gitignored in full, so a fresh clone
+has no data at all — and it does not need any. All three sources are fetched by
+the pipeline: the ASA API, the Transfermarkt CC0 redistribution, and the two
+MLSPA salary guides used for verification. You need a working internet
+connection and nothing else.
+
 ```bash
 python -m venv .venv
-.venv/Scripts/activate          # Windows;  source .venv/bin/activate on POSIX
-pip install -r requirements.txt
+source .venv/Scripts/activate      # Git Bash on Windows
+# .venv\Scripts\activate          # PowerShell or cmd
+# source .venv/bin/activate        # macOS, Linux
+pip install -r requirements.txt    # ~4 minutes
 ```
 
-Pipeline, in order:
+### The pipeline, in order
+
+Every stage writes what the next one reads, so the order matters. Times are
+wall-clock from the cold-clone run.
 
 ```bash
-python -m src.data.acquire_asa            # ~130 season-scoped API calls, cached
-python -m src.data.acquire_transfermarkt  # 5 CC0 tables (~17 MB)
-python -m src.data.build_interim          # typed Parquet tables
-python -m src.data.identity               # player_identity_map + review queue
-python -m src.data.identity_review        # scores the hand-adjudicated sample
-python -m src.data.survivorship           # exit rates, selection-bias analysis
-python -m src.data.quality                # 23 checks; exits non-zero on failure
-python -m src.data.verify_mlspa           # ASA vs the union's own guides
+# Acquisition -- the only stages that touch the network.       ~3.5 min total
+python -m src.data.acquire_asa            # 130 season-scoped calls, rate-limited to
+                                          #   1.5s apart. ~3.5 min, then cached
+python -m src.data.acquire_transfermarkt  # 5 CC0 tables, ~17 MB               4s
 
-python -m src.features.panel                     # prediction_points panel
-python -m src.features.validate_prediction_date  # the four-calendar validation
-python -m src.features.missingness               # brief §12
-python -m src.features.league_strength_scope     # brief §15 feasibility
-python -m src.features.salary_contamination      # brief §32 diagnostic
+# Data foundation.                                                        ~20s
+python -m src.data.build_interim          # typed Parquet tables
+python -m src.data.identity               # identity map; applies the committed
+                                          #   adjudications automatically
+python -m src.data.identity_review        # scores the hand-adjudicated sample
+python -m src.data.survivorship           # exit rates, selection bias
+python -m src.data.quality                # 23 checks; exits non-zero on failure
+python -m src.data.verify_mlspa           # downloads 2 MLSPA guides, reconciles
+
+# Panel, features, targets.                                               ~25s
+python -m src.features.panel
+python -m src.features.validate_prediction_date
+python -m src.features.missingness
+python -m src.features.league_strength_scope
+python -m src.features.salary_contamination
 python -m src.features.target_power              # run BEFORE choosing a threshold
-python -m src.features.build_model_frame         # features + targets
+python -m src.features.build_model_frame
 python -m src.features.registry                  # regenerates the two audits
 
-python -m src.models.train                       # baselines FIRST, then models
-python -m src.models.diagnostics                 # §19 collinearity, §33 ablation, §23 positions
+# Models.                                                              ~4 min
+python -m src.models.train                       # baselines FIRST, then models  49s
+python -m src.models.diagnostics                 # collinearity, ablation, positions  3 min
 python -m src.models.report                      # -> reports/model_performance.md
-pytest                                           # 276 tests
+
+# Business evaluation.                                                 ~6.5 min
+python -m src.evaluation.oos                     # out-of-sample prediction panel  36s
+python -m src.evaluation.undervaluation          # the §17.1 signal test      3.2 min
+python -m src.evaluation.growth_target           # Phase 6b Part B, post-hoc      29s
+python -m src.evaluation.opportunity             # the score, and who it can score
+python -m src.evaluation.backtest                # brief §29                  1.9 min
+python -m src.evaluation.robustness              # brief §34 and §48
+python -m src.evaluation.power                   # the detection floor
+python -m src.evaluation.coverage                # the first-season gap
+python -m src.evaluation.report                  # -> reports/business_evaluation.md
+
+# Product.                                                                 ~10s
+python -m src.product.scouting                   # -> reports/scouting_reports.json
+python -m src.product.dashboard                  # -> reports/dashboard.html
+
+pytest                                           # 439 tests, ~11s
 ```
 
-ASA-only tier (no Transfermarkt):
+**Total from a cold clone: about 20 minutes**, of which 4 are the install and
+3.5 are ASA's rate limit. Raw responses are cached, so a second run skips
+acquisition entirely and completes in about eleven.
+
+Run `pytest` **last**. Forty-four of the tests assert properties of built
+artefacts and skip cleanly when those do not exist yet, so running it earlier
+reports `395 passed, 44 skipped` rather than a failure.
+
+Open the dashboard when it finishes:
 
 ```bash
-python -m src.data.build_interim --config config/config.overlay_off.yaml
+start reports/dashboard.html        # Git Bash on Windows
+# explorer.exe reports/dashboard.html   if `start` is unavailable
 ```
 
-Raw responses are cached, so reruns are cheap. All behaviour is driven by
-[`config/config.yaml`](config/config.yaml).
+Plotly loads from a CDN, so the two charts need a connection. Every table and
+every disclosure is plain HTML and renders offline.
+
+### The ASA-only tier
+
+The tier that runs without the Transfermarkt overlay — a licensing hedge, and a
+demonstration that the pipeline stands alone through the analysis.
+
+**It writes to the same paths as the primary build.** Redirect them first or it
+overwrites your interim tables, processed panel and reports:
+
+```bash
+python - <<'PY'
+import yaml
+c = yaml.safe_load(open("config/config.overlay_off.yaml", encoding="utf-8"))
+c["paths"] |= {"interim": "asa/interim", "processed": "asa/processed",
+               "reports": "asa/reports"}
+yaml.safe_dump(c, open("asa.yaml", "w", encoding="utf-8"), sort_keys=False)
+PY
+
+for m in src.data.build_interim src.data.identity src.data.quality \
+         src.features.panel src.features.build_model_frame src.features.registry \
+         src.models.train src.evaluation.oos src.evaluation.growth_target \
+         src.evaluation.opportunity src.product.scouting src.product.dashboard; do
+  python -m $m --config asa.yaml
+done
+```
+
+About **75 seconds**, reusing the cached raw responses.
+
+**It stops before the dashboard, by design.** Four of the Opportunity Score's
+five components need market-value data, so the score is withheld rather than
+computed from what survives, and `scouting` and `dashboard` decline to produce a
+ranking. Each prints what is missing and what the tier does still produce —
+Track 1 end to end, the growth-target comparison, the compensation-residual
+signal tests. That refusal is the correct behaviour and is explained in
+FINAL_REVIEW §8, instance 4.
+
+All behaviour is driven by [`config/config.yaml`](config/config.yaml).
 
 ---
 
