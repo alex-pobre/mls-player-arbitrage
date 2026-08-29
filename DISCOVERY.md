@@ -245,16 +245,93 @@ recruitment tool exists to look at. **≥500 stays, now as an evidenced choice.*
 
 ---
 
-## 0.3 Resolutions issued during Phase 4
+## 0.3 Corrections and resolutions issued during Phase 4
 
-### Resolution 7 — §9.2's transfer threshold, decided by a power check
+Recorded in the same form as §0.1: what the earlier document said, what is
+actually true, why it matters beyond the number, and how it is handled. Two of
+the entries below correct Phase 4's own work rather than Phase 1's, which is the
+point of writing them here — a phase that only records other phases' mistakes is
+not auditing itself.
 
-§9.2 listed three options and left the choice to a gate, with the honest note
-that *"a calibrated, stable classifier is not credible"* at €5m. Phase 4 ran the
-check **before** choosing, because a power check run afterwards is a
-justification. Method: Hanley–McNeil's AUC variance at a reference AUC of 0.70,
-per rolling-origin test fold, with the ten-events-per-predictor rule bounding
-the training side (`reports/transfer_target_power.md`).
+### Correction 4 — the transfer target was defined only over players who had transferred
+
+**What Phase 4 built.** `targets.transfer_targets` walked each prediction point,
+looked the player up in the Transfermarkt transfers table, and — finding no rows
+— recorded the label as NULL, alongside the genuinely unobservable case of a
+player with no Transfermarkt record at all.
+
+**What is actually true.** A matched player with no rows in the transfers table
+is a player who **did not transfer**. His label is `False`. Treating him as
+unobserved conditions the label on the outcome: the target then exists only for
+players who moved at some point in their career, which is the same class of
+mistake as defining the population by match success (§7.8) — and the project had
+already refused that one twice.
+
+**Why it matters beyond the number.** The dropped rows are not a random 37%. A
+player with no transfer history is disproportionately homegrown or academy —
+precisely the group least likely to be sold abroad. The exclusion removed the
+likeliest negatives, so every base rate was inflated by a selection effect
+pointing in a single direction.
+
+| Quantity | As first built | Corrected |
+| --- | ---: | ---: |
+| Matched rows with a T+2 label | 1,720 | **2,732** (+59%) |
+| `target_any_fee_transfer_t2` positive rate | 24.7% | **15.6%** |
+| `target_significant_transfer_t2` positive rate | 11.2% | **7.1%** |
+| Label coverage where the horizon has arrived | 40.0% | **63.5%** |
+
+**How it is handled.** A matched player with no transfer rows is labelled
+`False`; only an unmatched player stays NULL, because only he genuinely cannot
+be observed moving. Three tests in `tests/test_model_frame.py` pin all three
+cases. **Every power verdict in Resolution 7 survives the correction** — the
+recovered rows are all negatives, so the positive counts are unchanged and the
+AUC intervals narrow slightly. Conclusions holding under a 59% change in the
+denominator is worth more than the conclusions were on their own.
+
+**The residual risk is the mirror image, and is smaller.** If the CC0
+redistribution omits a move that happened, that row is now a false negative —
+a measurement error rather than a selection effect. It is the one assumption in
+`targets.py` the data cannot check, and it is stated as such in the module.
+
+### Correction 5 — §9.2 chose a threshold on pooled *n*, which is the wrong diagnostic
+
+**What Phase 1 said.** §9.2 ranked three options and put first: *"Set the
+threshold from the observed distribution (median €675k, p90 €6.0m) — **€1m gives
+n=156**, workable if still modest."*
+
+**What is wrong with it.** Pooled *n* is not what a temporal validation consumes.
+Rolling-origin folds do, and a pooled count says nothing about how the positives
+are **distributed across them**. €1m does give a comparable count here — n=193 on
+the in-window population, more than the 156 Phase 1 estimated — and it still
+fails 3 of 5 folds, because the early folds hold 18 positives while the late ones
+hold many times that. A threshold can look workable in aggregate and be
+unusable in every fold the model is actually scored on.
+
+**Why it matters beyond this threshold.** The same reasoning would have accepted
+€2m (n=132, 1/5 folds) on the grounds that it is "only slightly smaller". Any
+future sample-size judgement in this project has to be made per fold; §9.4's
+warning about thin folds was recorded and then not applied to the one decision
+it bore on most directly.
+
+**A second error in the same sentence.** The €675k median and €6.0m p90 were
+computed over *all* transfers involving these players, including moves between
+two foreign clubs before or after their MLS spell. The relevant population is
+moves **wholly inside a prediction window**, where the median largest fee is
+**€790k** and p90 is **€6.8m**. A threshold justified against the global
+distribution is justified against a different market.
+
+**How it is handled.** `src/features/target_power.py` reports positives,
+fold-passing counts and supported predictors **per fold**, for five candidate
+thresholds, and was run *before* the threshold was chosen. Running it afterwards
+would have made it a justification rather than a test. Its output sets
+`targets.significant_transfer_threshold_eur` and the verdict recorded beside it.
+
+### Resolution 7 — §9.2's transfer threshold, decided by that check
+
+Method: Hanley–McNeil's AUC variance at a reference AUC of 0.70, per
+rolling-origin test fold, with the ten-events-per-predictor rule bounding the
+training side (`reports/transfer_target_power.md`). Figures below are
+post-Correction-4.
 
 | Threshold | Positives | Folds passing | Worst fold | Predictors supported | Verdict |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -264,35 +341,15 @@ the training side (`reports/transfer_target_power.md`).
 | €2m | 132 | 1/5 | 8 | 1 | MARGINAL |
 | €5m | 70 | 0/5 | 4 | 0 | **FAIL** |
 
-**§9.2's option 1 (€1m) is demoted; option 2 becomes primary.** Discovery
-preferred €1m on the grounds that it gave n=156. It does give n=193 on the
-in-window population, and it still fails 3 of 5 folds — n was the wrong
-diagnostic, because the folds are what a temporal validation actually uses and
-pooling hides them. `target_any_fee_transfer_t2` is the primary transfer target;
-€1m is retained as a secondary with its MARGINAL verdict recorded in
-`config/config.yaml` beside the number.
+**§9.2's option 1 (€1m) is demoted to a secondary**, reported only with its
+MARGINAL verdict attached. **Option 2 becomes primary**:
+`target_any_fee_transfer_t2`, the only variant every fold supports.
 
 **§9.2's option 3 is exercised for €5m: it fails, and that is reported.**
-Prediction 4 of §0 was correct.
+Prediction 4 of §0 was correct — roughly four events a season cannot support a
+calibrated classifier, and none will be published.
 
-Two corrections to how §9.2 framed the distribution. It quoted a median of
-€675k and p90 of €6.0m over all transfers involving these players; the relevant
-population is moves **wholly inside a prediction window**, where the median
-largest fee is **€790k** and p90 is **€6.8m**. And the target is undefined for an
-unmatched player, so the base rates are over matched players only — coverage
-that runs 30% (2015) to 87% (2023), which is why the early folds are thin.
-
-**One correction to Phase 4's own first attempt,** found in the gate review. A
-matched player with no rows in the transfers table was being treated as
-unobserved rather than as a player who did not move. That defined the target
-only over players who had transferred at some point — conditioning the label on
-the outcome — and dropped 1,012 of 2,732 matched rows, concentrated on the group
-least likely to be sold abroad. Base rates read 24.7% (any fee) and 11.2% (€1m);
-they are 15.6% and 7.1%. **Every verdict in the table above survives the
-correction**, because the recovered rows are all negatives and the positive
-counts are unchanged.
-
-### Correction 4 — §9.3's "near-complete coverage" describes Track 1's features, not its labels
+### Correction 6 — §9.3's "near-complete coverage" describes Track 1's features, not its labels
 
 §9.3 recommended Track 1 partly on *"near-complete coverage"*. That is true of
 the feature side: 98.7% of panel rows carry a compensation observation. It is

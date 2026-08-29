@@ -736,13 +736,14 @@ it.
 
 ---
 
-## 15. Pre-registered acceptance criterion for the Phase 5 gate
+## 15. Phase 5 gate conditions, pre-registered
 
-Recorded here, before any model exists, because a criterion written after seeing
-the results is not a criterion.
+Recorded before any model exists, because a criterion written after seeing the
+results is not a criterion. All four are binding at the Phase 5 gate.
 
-**Track 1 must beat the naive previous-salary baseline out of sample, not merely
-report alongside it.** DISCOVERY §8.2 flagged the hazard: compensation is
+### 15.1 Track 1 must BEAT the naive previous-salary baseline
+
+Not report alongside it. DISCOVERY §8.2 flagged the hazard: compensation is
 mechanically related to its own past through contracts, raises and options, so a
 model that predicts next year's salary from this year's will look strong while
 containing no information about players. §10's contamination diagnostic then
@@ -751,17 +752,88 @@ performance is **0.350 on the compensation target against 0.087 on market
 value**, the opposite of the direction the naive contamination story predicts,
 and that 0.350 is mostly mechanical persistence.
 
-The criterion, stated as it will be applied:
-
 | Requirement | Reference point |
 | --- | --- |
-| Track 1 model beats `previous guaranteed compensation` on held-out folds | The baseline must be fitted and reported, not asserted |
-| Reported as incremental R² over the baseline, per fold, not pooled | Fold-level variance is the point with 8–9 cohorts |
+| Track 1 model beats `guaranteed_compensation_prev` on held-out folds | The baseline is fitted and reported, never asserted |
+| Reported as incremental R² over the baseline, **per fold**, not pooled | Fold-level variance is the point with 8–9 cohorts |
 | **0.087** is the stated reference for what salary adds on Track 2 | If a Track 1 model's entire margin over the baseline is smaller than the mechanical component, say so |
 
 If the Track 1 model does not beat the baseline, that is the result and it will
-be reported as one. The compensation track exists because it is the statistically
+be reported as one. The compensation track exists because it is the
 better-powered of the two, not because it is expected to flatter the project.
+
+### 15.2 The Track 2 coverage confound must be addressed before any fold trend is claimed
+
+**This is a blocker, not a caveat.** Track 2's label coverage runs 23.3% (2015)
+→ 67.3% (2023) — it nearly triples across exactly the folds validation uses. A
+fold-level performance trend and a fold-level coverage trend are therefore
+confounded, and "the model improves in later folds" is indistinguishable from
+"later folds are easier because more of the population is labelled" without
+doing the work.
+
+Four requirements, in order:
+
+1. **Per-fold label coverage is reported adjacent to every per-fold metric** — in
+   the same row of the same table, never in a separate one a reader has to
+   cross-reference.
+2. **Test whether performance tracks coverage.** Re-evaluate later folds
+   restricted to a coverage level comparable to the earlier ones, and report
+   whether the trend survives.
+3. **Check the composition of the labelled set, not only its size.** §10.3
+   established that match status is informative — a 14.6pp gap between players
+   who stay in MLS and players who exit. Rising coverage may therefore be adding
+   a *systematically different* population rather than more of the same, which is
+   a different problem with a different remedy. Compare the labelled sets across
+   folds on observable covariates, not just on n.
+4. **If the confound cannot be separated, say so** and report Track 2 fold
+   results without a trend claim.
+
+**Track 1 is unaffected and is the control.** Its label coverage is roughly flat
+across the panel (65.9% → 63.8%), so a trend there is not a coverage artefact.
+That contrast is the cleanest available evidence about which trends are real.
+
+### 15.3 Position-specific models: pooled by default, separate only where n supports it
+
+Brief §23 asks for the comparison to be made **empirically** and explicitly warns
+against assuming position-specific models are better. It does not ask for eight
+models regardless of sample size, and the data does not support eight.
+
+In-population counts:
+
+| Position | Rows | Separate model tested? |
+| --- | ---: | --- |
+| FB | 1,039 | to be decided empirically |
+| CB | 1,037 | to be decided empirically |
+| W | 932 | to be decided empirically |
+| ST | 700 | to be decided empirically |
+| DM | 595 | to be decided empirically |
+| CM | 536 | to be decided empirically |
+| GK | 420 | **always separate** — see below |
+| AM | **256** | expected not to support one |
+
+- **Default: a pooled model with position interactions.**
+- Separate models are fitted and compared **only where n supports it**, with the
+  threshold stated in advance rather than chosen from the results.
+- **The comparison is reported either way** — including for positions where a
+  separate model was tried and lost.
+- **Which positions were tested separately and which were not is documented with
+  the counts**, so a reader can see what was not attempted rather than only what
+  succeeded.
+
+**Goalkeepers stay separate on the §13 rationale, not on sample size.** ASA
+publishes distinct goalkeeper endpoints and a keeper has no meaningful
+`xgoals_p90`; the two feature sets are disjoint by construction. GK would remain
+a separate model at any n, and if its 420 rows prove too few the honest response
+is to report that the goalkeeper model is underpowered — not to pool keepers with
+outfielders on a scale neither shares.
+
+### 15.4 Uncertainty intervals must be calibrated, and the calibration reported
+
+The gate question is *"does it beat the naive baseline out-of-sample, and are the
+intervals calibrated?"* — two questions. Empirical coverage of every published
+prediction interval is measured on held-out folds and reported against its
+nominal level. An interval that is not calibrated is labelled as such rather
+than published at its nominal width.
 
 ---
 
