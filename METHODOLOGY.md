@@ -1949,6 +1949,15 @@ page a user reads a ranking from**, visible without navigating anywhere:
 A test asserts all three are present in the rendered board. If a future edit
 moves them to a methodology page, the build fails.
 
+**Addendum, added at the Phase 7 gate.** A fourth number joined them: **110 of
+the 559 players in the season cannot be ranked at all**, because three of the
+score's five components need an external valuation they do not have, and those
+players are cheaper than the ones the board can rank. It had been a note below
+the table. It belongs with the other three because it is not a caveat about the
+ranking, it is a limit on what the ranking covers — and because it is §10.3's
+survivorship finding arriving in the product. The original three-item text above
+is left as it was written.
+
 ### 23.2 The ranking is shown alongside its own instability
 
 §17.5 requires the overlap figure to travel with the ranking. Phase 7 goes

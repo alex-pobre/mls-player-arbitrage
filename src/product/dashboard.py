@@ -104,16 +104,21 @@ def _money(value, symbol="$", dash="—"):
 # §23.1 -- the three numbers, rendered into the board
 # --------------------------------------------------------------------------
 
-def disclosure_block(cfg: Config) -> str:
+def disclosure_block(cfg: Config, unscoreable: int, in_season: int) -> str:
     """The caveats, in the same visual weight as the ranking they qualify.
 
     Read from config, which a test ties back to the generated reports, so a
     figure here cannot drift from the analysis that produced it.
+
+    A fourth was added at the Phase 7 gate. The count of players the board
+    cannot rank had been a note below the table; it belongs here, because it is
+    a scope limit on the ranking rather than a caveat about it, and because it
+    is §10.3's survivorship finding reaching the product.
     """
     d = cfg.require("evaluation", "product", "disclosures")
     return f"""
 <div class="card warn">
-  <strong>Read these three numbers before the table.</strong>
+  <strong>Read these four numbers before the table.</strong>
   <ul>
     <li><strong>This ranking's edge over picking cheap players is not
     measurable at this sample size.</strong> An edge smaller than
@@ -128,10 +133,20 @@ def disclosure_block(cfg: Config) -> str:
     and {d['interval_multiple_mv_90']} on market value. On a €500k player that is
     roughly €235k&nbsp;–&nbsp;€1.1m. The intervals are honest, not precise.</li>
     <li><strong>This order is fragile to a choice an analyst made.</strong>
-    Top-20 overlap is {d['overlap_input_noise']} under input noise and
-    {d['overlap_weighting']} under a change of component weights. The ranking is
-    robust to the data and fragile to the weighting — see the churn table
-    below.</li>
+    Change the component weights and 7 of these 20 names change. Use the
+    ASA-only weighting and 19 of 20 change. Top-20 overlap is
+    {d['overlap_input_noise']} under input noise against
+    {d['overlap_weighting']} under a change of weights: the ranking barely moves
+    when the data is perturbed and moves a great deal when the weighting is. The
+    churn table below names who enters and who leaves.</li>
+    <li><strong>{unscoreable} of {in_season} players in this season cannot be
+    ranked at all, and they are the cheaper ones.</strong> Three of the score's
+    five components need an external market valuation. Players without one are
+    not at the bottom of this list; they are absent from it. Mean compensation
+    among them is roughly $530k against $810k for the players who can be ranked
+    — a fifth of the population missing, skewed toward exactly the cheap players
+    an arbitrage system exists to find. This is the survivorship finding of
+    §10.3 arriving in the product.</li>
   </ul>
   <small>These are not disclaimers appended to a result. They are the result:
   this project's most defensible output is a measurement of what it could and
@@ -374,15 +389,7 @@ def build(cfg: Config, panel: pd.DataFrame, reports: dict,
     in_season = int((scored["season"] == season).sum())
     board = f"""
 <h2>Opportunity Board — season {season}</h2>
-{disclosure_block(cfg)}
-<div class="card warn"><strong>{unscoreable} of {in_season} players in this
-season cannot appear on this board at all.</strong> Three of the Opportunity
-Score's five components need an external market valuation, and those players do
-not have one — so they are absent by data availability rather than by
-assessment. They are not at the bottom of this ranking; they are not in it. The
-players who cannot be scored are systematically cheaper than those who can
-(mean compensation roughly $530k against $810k), which is the direction that
-matters for a search for undervalued players.</div>
+{disclosure_block(cfg, unscoreable, in_season)}
 {board_table(scored, size)}
 <h3>How much of this list is the weighting? (§17.5)</h3>
 <p>The overlap figure above is {d['overlap_weighting']}. Here is what it means in

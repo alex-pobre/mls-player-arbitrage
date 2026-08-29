@@ -43,11 +43,15 @@ concentration, per-player intervals, and a flag when an interval is too wide to
 use. The interval widths are alarming and I would rather be alarmed than
 misled.
 
-**My objection.** The board cannot rank 110 of 559 players because they have no
-external valuation, and those players are *cheaper* than the ones it can rank.
-For a tool aimed at finding undervalued players, that is the worst possible
-direction for a blind spot. It is disclosed on the board, which is the right
-handling — but it is a real limit on what I am being shown.
+**My objection.** The board cannot rank 110 of 559 players. They have no
+external valuation, three of the score's five components need one, and they are
+*cheaper* than the players it can rank. For a tool built to find undervalued
+players that is the worst possible direction for a blind spot.
+
+**Raised to a board disclosure during this review.** It had been a note below the
+table. It now sits above it, with the detection floor and the interval width,
+because it is not a caveat about the ranking. It is a limit on what the ranking
+covers, and it is the survivorship finding of §10.3 turning up in the product.
 
 **Verdict: usable. No major weakness.**
 
@@ -288,10 +292,12 @@ defect in the work; both are limits of the data.
    roster rule rather than a market inefficiency. *Raised by the Quantitative
    Sports Economist; needs designation data the project does not have.*
 
-**One objection was raised and fixed during the review**: the business-evaluation
-report now marks each nested comparison above or below its own detection floor in
-the same table, so a reader who does not reach §22 still sees which PASSes are
-load-bearing.
+**Three objections were raised and fixed during the review.** The
+business-evaluation report now marks each nested comparison above or below its
+own detection floor in the same table, so a reader who never reaches §22 still
+sees which PASSes are load-bearing. The Sporting Director's blind-spot objection
+was promoted from a note under the table to a disclosure above it. And the
+dashboard's figure serialisation was fixed, below.
 
 **Two more were fixed during the review**: the dashboard's figure
 serialisation now refuses a non-finite value rather than emitting a bare `NaN`
@@ -302,6 +308,49 @@ could not have caught that one — the JSON never becomes a document on disk.
 calls leave `allow_nan` at its default. They write manifests from plain dicts,
 DQ-022 scans their output, and no document carries one; changing five call sites
 after the final pipeline run is how a late regression is introduced.
+
+---
+
+## 8. Two faults of one class
+
+Two bugs in this project produced plausible output and raised nothing. They sit
+at opposite ends of the pipeline and they are the same failure.
+
+**`np.False_` serialised as the string `"False"`.** A coverage-confound check had
+failed. `json.dumps(default=str)` wrote its result as a string, every string is
+truthy, and the generated report said the check passed. No exception. No warning.
+A document that read correctly and inverted a conclusion.
+
+**A comparables list z-scored against a singleton group.** The target player's
+season group held one member, so its mean was him and its standard deviation was
+NaN. Every one of his standardised features came out as 0.0. The five "most
+similar" players were the five closest to their own season's average. For a
+22-year-old defensive midfielder it returned four players aged 26 to 29. Nothing
+was visibly wrong. It looked like a comparables list.
+
+The second is worse than the first. The serialisation fault corrupted a
+methodology document that a reviewer would read sceptically. The comparables
+fault sat in the product layer, under a player's name, where a scout would have
+acted on it.
+
+Neither was caught by running the pipeline, because both ran cleanly. Neither was
+caught by reading the code, because both are correct-looking three-line
+expressions. The serialisation bug was found by reading a generated report and
+disbelieving a verdict. The comparables bug was found by reading an output and
+asking why a 22-year-old's peers were 28.
+
+**Both were then pinned by tests that could fail**, and writing the second test
+found a third fault: the completeness check meant to guard the comparables
+function could never fire, because `.fillna(0.0)` makes a missing value
+indistinguishable from a season average.
+
+This class — plausible output, no error, no exception — is what the testing
+discipline in this project exists for. The tests that matter here do not check
+that a number is right. They check that a fold's training seasons precede its
+test season, that a baseline cannot pick its own test set, that a post-hoc signal
+cannot satisfy a pre-registered verdict, that an 18-year-old's comparables skew
+young. Each of those can fail. That is the only property that makes them worth
+having.
 
 ---
 

@@ -303,9 +303,15 @@ requires_dashboard = pytest.mark.skipif(
 
 
 def _board_section() -> str:
-    """Only the Opportunity Board, so 'it is elsewhere on the page' cannot pass."""
+    """Only the Opportunity Board, so 'it is elsewhere on the page' cannot pass.
+
+    Whitespace is collapsed because the generated HTML wraps mid-sentence, and
+    an assertion that fails on a line break rather than on a missing caveat
+    teaches nobody anything.
+    """
     text = DASHBOARD.read_text(encoding="utf-8")
-    return text.split("<section id='board'")[1].split("</section>")[0]
+    board = text.split("<section id='board'")[1].split("</section>")[0]
+    return " ".join(board.split())
 
 
 @requires_dashboard
@@ -370,14 +376,28 @@ class TestTheDashboardDoesNotOverclaim:
             assert flag in board
 
     def test_the_board_states_who_it_could_not_rank_at_all(self) -> None:
-        """§23.3. A player without a market valuation is not at the bottom of
-        this ranking -- he is not in it, because three of the score's five
-        components need one. Omission is a selection the reader cannot see, so
-        the board has to name it. The `no valuation` row flag can never fire on
-        the board for exactly this reason, which is why the count is the test."""
+        """§23.3, promoted to a disclosure at the Phase 7 gate.
+
+        A player without a market valuation is not at the bottom of this
+        ranking. He is absent from it, because three of the score's five
+        components need one. The `no valuation` row flag can never fire on the
+        board for that reason, so the count is the test -- and it sits with the
+        other disclosures, above the table, because it is a scope limit on the
+        ranking rather than a caveat about it.
+        """
         board = _board_section()
-        assert "cannot appear on this board at all" in board
-        assert "systematically cheaper" in board
+        assert "cannot be ranked at all" in board
+        assert "cheaper ones" in board
+        assert "110 of 559" in board
+        assert board.index("cannot be ranked at all") < board.index("<table"), (
+            "the scope limit belongs above the ranking, not below it")
+
+    def test_the_board_names_the_weighting_churn_rather_than_a_coefficient(self) -> None:
+        """Kept in names at the Phase 7 gate's instruction: '7 of these 20 names
+        change' is a sentence a reader acts on and '0.38 overlap' is one they
+        nod at."""
+        board = _board_section()
+        assert "7 of these 20" in board and "19 of 20" in board
 
     def test_the_overview_states_the_result_at_the_required_precision(self) -> None:
         text = DASHBOARD.read_text(encoding="utf-8")

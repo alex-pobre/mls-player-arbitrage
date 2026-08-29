@@ -273,6 +273,19 @@ best component (+0.805 against +0.917 for predicted growth alone), its largest
 component correlates 0.64 with simply picking cheap players, and it can only
 score 59–80% of the population, the unscoreable being systematically cheaper.
 
+**A fifth of the population cannot be ranked at all, and it is the cheaper
+fifth.** In the most recent season the Opportunity Board covers 449 of 559
+players. The other 110 have no external market valuation, three of the score's
+five components need one, and they are absent from the ranking rather than
+placed at the bottom of it. Their mean compensation is roughly $530k against
+$810k for the players the board can rank.
+
+This is the survivorship finding of §10.3 arriving in the product. Transfermarkt
+tracks the players who become prominent, so the tool built to find undervalued
+players is blind to a fifth of the market, skewed toward the cheap end. It is a
+scope limit on every ranking this system produces, not a caveat about any one of
+them, and it is stated on the board above the table for that reason.
+
 **A quarter of the population is invisible to the trajectory signals, and it is
 the quarter that matters.** Players in their first observed MLS season are 22% of
 the scored population and cannot be scored at all by the two change-based Phase
