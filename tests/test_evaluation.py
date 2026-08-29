@@ -12,8 +12,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.evaluation import backtest, oos, opportunity, robustness, undervaluation
-from src.models import design, diagnostics
+from src.evaluation import (backtest, growth_target, oos, opportunity,
+                            robustness, signals, undervaluation)
+from src.models import design, diagnostics, validation
 from src.utils.config import load_config
 
 cfg = load_config()
@@ -662,3 +663,188 @@ class TestRenderedReport:
             and not any(n in line for n in negations)]
         assert offenders == [], (
             f"a figure is presented as a return: {offenders[:2]}")
+
+
+# --------------------------------------------------------------------------
+# Phase 6b -- post-hoc exploration, METHODOLOGY §19
+# --------------------------------------------------------------------------
+
+class TestPostHocSignalsCannotDecideAPreRegisteredVerdict:
+    """§19's first sentence, enforced in code rather than in prose.
+
+    A post-hoc signal that could satisfy §17.2 would make the pre-registration
+    decorative — the search would simply keep going until something passed."""
+
+    def test_every_6b_signal_is_marked_post_hoc(self) -> None:
+        for name in ("trajectory_signal", "playing_time_growth",
+                     "age_curve_deviation"):
+            spec = undervaluation.SIGNALS[name]
+            assert spec["phase"] == "6b"
+            assert spec["pre_registered"] is False
+
+    def test_a_6b_signal_passing_cannot_make_track_1_a_product(self) -> None:
+        passing_6b = {"signal": "age_curve_deviation", "outcome": "mv_growth_t2",
+                      "verdict": "PASS", "material": True, "pre_registered": True,
+                      "family": "linear", "baseline": "price"}
+        failing_6 = {"signal": "comp_residual", "outcome": "mv_growth_t2",
+                     "verdict": "FAIL", "material": False, "pre_registered": True,
+                     "family": "linear", "baseline": "price"}
+        v = undervaluation.track_1_verdict([passing_6b, failing_6])
+        assert v["track_1_is_a_control"] is True, (
+            "a post-hoc signal decided a pre-registered verdict")
+        assert "age_curve_deviation" not in str(v["signals_tested"])
+
+    def test_the_6b_signals_reuse_the_17_1_thresholds(self) -> None:
+        """§19.4: a post-hoc search that got its own bar would be choosing the
+        bar after seeing the game."""
+        assert cfg.get("evaluation", "exploration", "signal") is None
+        assert cfg.require("evaluation", "signal", "min_positive_folds") == 4
+
+
+class TestAgeCurveIsFittedOnTrainingSeasonsOnly:
+    def _rows(self, season, level, n=500):
+        """Deliberately above the 150-row-per-position floor: five positions at
+        100 rows each per season, so two training seasons clear it."""
+        rng = np.random.default_rng(int(season))
+        return pd.DataFrame({
+            "season": season,
+            "general_position": ["CB", "FB", "CM", "W", "ST"] * (n // 5),
+            "age_at_league_year_end": rng.uniform(18, 34, n),
+            "ga_total_p90": level + rng.normal(0, 0.01, n),
+        })
+
+    def test_a_test_season_shift_does_not_move_the_curve(self) -> None:
+        """The curve must come from the training seasons. If the test season's
+        own level fed back into it, every deviation would be near zero by
+        construction and the signal would measure nothing."""
+        train = pd.concat([self._rows(s, 0.0) for s in (2017, 2018)],
+                          ignore_index=True)
+        predict = self._rows(2019, 5.0)
+        deviation = signals.age_curve_deviation(cfg, train, predict)
+        assert deviation.dropna().mean() > 4.0, (
+            "the shifted test season should sit far above a curve fitted "
+            "without it")
+
+    def test_a_position_below_the_row_floor_gets_no_curve(self) -> None:
+        """A curve through nine points is a hope, not a curve. The thin position
+        gets a null; the others must still be scored, or the test would pass by
+        the module simply doing nothing."""
+        full = pd.concat([self._rows(s, 0.0) for s in (2017, 2018)],
+                         ignore_index=True)
+        train = pd.concat([full[full["general_position"] != "ST"],
+                           full[full["general_position"] == "ST"].head(9)],
+                          ignore_index=True)
+        predict = self._rows(2019, 0.0)
+        deviation = signals.age_curve_deviation(cfg, train, predict)
+
+        thin = predict["general_position"] == "ST"
+        assert deviation[thin].isna().all()
+        assert deviation[~thin].notna().all(), (
+            "the well-populated positions should still get a curve")
+
+
+class TestRankComposites:
+    def test_a_row_missing_any_component_is_left_null(self) -> None:
+        """Averaging over a varying number of components would put two players
+        on two different scales in one ranking."""
+        rows = pd.DataFrame({"a": [1.0, 2.0, np.nan, 4.0],
+                             "b": [1.0, np.nan, 3.0, 4.0]})
+        out = signals._rank_composite(rows, ["a", "b"])
+        assert out.notna().tolist() == [True, False, False, True]
+
+    def test_it_is_a_rank_and_therefore_bounded(self) -> None:
+        rng = np.random.default_rng(1)
+        rows = pd.DataFrame({"a": rng.lognormal(0, 3, 200),
+                             "b": rng.normal(0, 1, 200)})
+        out = signals._rank_composite(rows, ["a", "b"]).dropna()
+        assert out.between(0, 1).all(), (
+            "a z-score composite of these two would be the lognormal column "
+            "with decoration")
+
+    def test_the_composites_exclude_minutes_from_the_production_signal(self) -> None:
+        """Letting minutes into both would make trajectory and playing-time
+        growth partly the same signal, and their agreement would look like
+        corroboration."""
+        spec = cfg.require("evaluation", "exploration", "signals")
+        production = set(spec["trajectory"]["components"])
+        minutes = set(spec["playing_time_growth"]["components"])
+        assert not production & minutes
+
+
+class TestGrowthTargets:
+    def _design_and_fold(self):
+        frame = _frame(seasons=range(2015, 2024), per_season=60)
+        d = design.build(frame, "target_log_comp_t2", goalkeepers="exclude")
+        folds = validation.rolling_origin(d.seasons.tolist())
+        return d, folds[-1]
+
+    def test_growth_is_the_level_minus_the_current_salary(self) -> None:
+        d, fold = self._design_and_fold()
+        built = growth_target.build_targets(cfg, d, fold)
+        current = growth_target._log1p(d.frame_view["guaranteed_compensation"])
+        assert np.allclose(built["growth"], built["level"] - current, equal_nan=True)
+
+    def test_the_residual_slope_is_fitted_without_the_test_fold(self) -> None:
+        """Fitting it on everything would use the answer. The check: corrupting
+        the test season must not change the slope."""
+        d, fold = self._design_and_fold()
+        clean = growth_target.build_targets(cfg, d, fold)["_fitted_slope"]
+
+        corrupted = design.Design(**{**d.__dict__})
+        y = d.y.copy()
+        y[d.seasons == fold.test_season] += 50.0
+        corrupted.y = y
+        moved = growth_target.build_targets(cfg, corrupted, fold)["_fitted_slope"]
+        assert clean == pytest.approx(moved), (
+            "the test fold moved a slope that should have been fitted without it")
+
+    def test_cohort_medians_come_from_the_training_seasons_only(self) -> None:
+        d, fold = self._design_and_fold()
+        clean = growth_target.build_targets(cfg, d, fold)["cohort_growth"]
+
+        corrupted = design.Design(**{**d.__dict__})
+        y = d.y.copy()
+        test = (d.seasons == fold.test_season).to_numpy()
+        y[test] += 50.0
+        corrupted.y = y
+        moved = growth_target.build_targets(cfg, corrupted, fold)["cohort_growth"]
+        # The test rows' own values shift by 50; the medians subtracted from
+        # them must not, so the difference is exactly 50 everywhere.
+        delta = (moved - clean)[test]
+        assert np.allclose(delta[np.isfinite(delta)], 50.0), (
+            "a test-season shift moved the cohort medians, so the target saw "
+            "its own answer")
+
+    def test_all_four_specifications_are_evaluated(self) -> None:
+        """§19.4: anything tried appears in the write-up."""
+        assert set(cfg.require("evaluation", "exploration", "targets")) == {
+            "level", "growth", "growth_residual", "cohort_growth"}
+
+
+@pytest.mark.skipif(not (cfg.path("reports") / "growth_target.json").exists(),
+                    reason="growth-target results not built")
+class TestGrowthTargetResults:
+    @staticmethod
+    def _result() -> dict:
+        import json
+        return json.loads((cfg.path("reports") / "growth_target.json")
+                          .read_text(encoding="utf-8"))
+
+    def test_the_recorded_expectation_travels_with_the_result(self) -> None:
+        """§19.2 exists so a lower R² cannot be read as failure afterwards. If
+        the expectation is not in the document, it cannot do that job."""
+        result = self._result()
+        assert result["post_hoc"] is True
+        assert "LOWER R²" in result["expectation_recorded_in_advance"]
+
+    def test_the_naive_baseline_collapses_on_a_de_persisted_target(self) -> None:
+        """The mechanism behind Part C. If this ever stops holding, the
+        level/growth comparison no longer demonstrates what it claims."""
+        by_target = self._result()["by_target"]
+        assert by_target["level"]["naive_baseline_r2"] > 0.5
+        assert by_target["growth_residual"]["naive_baseline_r2"] < 0.05
+
+    def test_every_specification_that_was_run_is_reported(self) -> None:
+        result = self._result()
+        assert set(result["by_target"]) == set(
+            cfg.require("evaluation", "exploration", "targets"))
