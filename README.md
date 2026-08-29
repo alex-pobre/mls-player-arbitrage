@@ -204,6 +204,23 @@ family, and ranks a twenty-player portfolio at **−0.141** median log growth,
 worse than random. Details in [PHASE6B_REVIEW.md](PHASE6B_REVIEW.md) and
 METHODOLOGY §19–20, labelled post-hoc throughout.
 
+**And a power calculation says how much of that is a limit of the evaluation
+rather than of the signal.** Given five seasons and twenty-player portfolios, an
+edge smaller than **0.54 log points** of market-value growth — a 72% difference
+in end-of-window value — would not have been distinguishable from zero at 80%
+power. The observed edge over picking the cheapest players is +0.04, thirteen
+times below that floor. **This project can rule out a large edge and cannot rule
+out a useful one**, which is a weaker claim than "no edge" and is the true one.
+The design is not powerless: it separates the model from random selection at
+p = 0.001.
+
+One further gap, in the same spirit: the change-based signals cannot score a
+player in his **first MLS season** — 22% of the population, and the part of it
+that appreciates (+0.101 mean log growth against −0.148) and breaks out at 28%
+against 16%. Their null verdicts describe the other population, and are labelled
+that way throughout. See [PHASE6C_REVIEW.md](PHASE6C_REVIEW.md) and METHODOLOGY
+§21.
+
 That exploration did produce one constructive result. Track 1's target was
 compensation *level* at T+2, which is largely a number the model already holds:
 knowing a player's current salary explains **61%** of his salary two years later
@@ -357,6 +374,7 @@ Still to come: `SCOUTING_FRAMEWORK.md`, `DECISION_FRAMEWORK.md`,
 | 5 | Modelling and temporal validation | ✅ complete |
 | 6 | Backtest, undervaluation signal, Opportunity Score | ✅ complete |
 | 6b | Post-hoc: three further §31 signals, and a growth target | ✅ complete |
+| 6c | Post-hoc: the detection floor, and the first-season coverage gap | ✅ complete |
 | 7 | Dashboard, scouting layer, documentation | next |
 
 Each phase ends at a gate: build → test → audit → review → stop.
