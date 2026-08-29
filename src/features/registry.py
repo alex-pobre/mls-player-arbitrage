@@ -29,10 +29,18 @@ from dataclasses import asdict, dataclass, field
 
 import pandas as pd
 
-from src.utils.config import Config, load_config, project_root
+from src.utils.config import (
+    DEFAULT_CONFIG_PATH,
+    Config,
+    load_config,
+    project_root,
+)
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
+
+PREDICTION_POINTS = "prediction_points"
+MODEL_FRAME = "model_frame"
 
 DATA_DICTIONARY = "DATA_DICTIONARY.md"
 LEAKAGE_AUDIT = "LEAKAGE_AUDIT.md"
@@ -62,6 +70,10 @@ class Entry:
     mathematically_dependent_on: tuple[str, ...] = field(default_factory=tuple)
     # How a later phase may use it.
     model_usage: str = "feature"
+    # Which artifact the column lives in. `prediction_points` is the
+    # point-in-time raw material; `model_frame` is what Phase 5 fits on. Both
+    # are guarded: a column in either table with no entry here fails the build.
+    table: str = "prediction_points"
 
 
 # Recurring reasons, named once so the same judgement reads identically
@@ -72,6 +84,23 @@ R_SEASON_COMPLETE = ("Season T aggregate, complete before the 1 February T+1 "
                      "prediction date. Would be unsafe under a mid-season "
                      "prediction convention.")
 R_STATIC = "Player attribute, stable and knowable well before the prediction date."
+R_SEASON_RATE = (
+    "Season T rate, computed from a season that had finished before the "
+    "prediction date. Per 90 minutes rather than as a total, so it measures "
+    "output and not playing time; minutes travel separately.")
+R_TEAM_CONTEXT = (
+    "Season T team aggregate, complete before the prediction date. NULL for a "
+    "pooled multi-club season, where the totals belong to no single club and "
+    "ASA publishes no per-club minutes split.")
+R_LAG = (
+    "Built only from seasons at or before T, by a shift that asserts its own "
+    "row ordering (`trajectory.lag_within_player`). Null in a player's first "
+    "observed season, which is information rather than a defect.")
+R_TARGET = (
+    "TARGET. Describes the future by construction and must never enter a "
+    "feature matrix. Null where the horizon has not been reached or the "
+    "outcome was not observed; never imputed, because target missingness is "
+    "itself an outcome (brief sections 12 and 46).")
 R_BOOKKEEPING = ("Bookkeeping for the missingness analysis. Describes whether a "
                  "FUTURE outcome exists, so it must never enter a feature "
                  "matrix.")
@@ -276,6 +305,391 @@ REGISTRY: tuple[Entry, ...] = (
           "Structural.", model_usage="missingness analysis"),
 )
 
+
+# --------------------------------------------------------------------------
+# Phase 4 -- `model_frame`
+# --------------------------------------------------------------------------
+#
+# Families that share a derivation share a declaration. Writing the same reason
+# out fourteen times for fourteen per-90 rates would not make the audit more
+# honest; it would make a difference between two of them harder to notice. The
+# columns that need individual judgement get individual entries below.
+
+
+def _rate_entry(name: str, source: str, meaning: str, **kw) -> Entry:
+    return Entry(name, source, "value / minutes_played * 90", meaning,
+                 True, False, True, R_SEASON_RATE, table=MODEL_FRAME, **kw)
+
+
+def _p90_family(source: str, columns: dict[str, str]) -> tuple[Entry, ...]:
+    return tuple(_rate_entry(f"{c}_p90", source, m) for c, m in columns.items())
+
+
+def _trajectory_family(metric: str, label: str) -> tuple[Entry, ...]:
+    return (
+        Entry(f"{metric}_prev", "model_frame", "value at the previous observed season",
+              f"{label} in the player's previous observed season.",
+              True, False, True, R_LAG, table=MODEL_FRAME),
+        Entry(f"{metric}_delta_1y", "model_frame", "season T value minus the previous",
+              f"One-season change in {label.lower()}.",
+              True, False, True, R_LAG, table=MODEL_FRAME),
+        Entry(f"{metric}_trailing_3y_mean", "model_frame",
+              "mean over the 3 observed seasons BEFORE T",
+              f"Trailing level of {label.lower()}, excluding season T itself.",
+              True, False, True,
+              R_LAG + " Excludes season T, so the trend is not partly a copy of "
+              "the current value.", table=MODEL_FRAME),
+    )
+
+
+def _target_entry(name: str, source: str, transformation: str, meaning: str,
+                  **kw) -> Entry:
+    horizon = name[-2:]
+    return Entry(name, source, transformation, meaning,
+                 False, True, False, R_TARGET, model_usage="target",
+                 # `derived_from_target` reads oddly for a target until you ask
+                 # what section 20's table is for: it flags every column a
+                 # feature matrix must not contain, and a target is the clearest
+                 # case there is.
+                 derived_from_target=True,
+                 observation_date_column=f"prediction_date + {horizon[-1]} years",
+                 table=MODEL_FRAME, **kw)
+
+
+MODEL_FRAME_REGISTRY: tuple[Entry, ...] = (
+    # -- scale separation ----------------------------------------------------
+    Entry("is_goalkeeper", "ASA /players/xgoals", "general_position == 'GK' in season T",
+          "Which feature set applies to this row.", True, False, True,
+          "Structural. Outfield columns are null for these rows and goalkeeper "
+          "columns null for the rest, so the two scales cannot be compared by "
+          "accident.", table=MODEL_FRAME),
+
+    # -- outfield attacking rates -------------------------------------------
+    *_p90_family("ASA /players/xgoals", {
+        "shots": "Shots per 90.",
+        "shots_on_target": "Shots on target per 90.",
+        "goals": "Goals per 90.",
+        "xgoals": "Expected goals per 90.",
+        "key_passes": "Passes leading to a shot, per 90.",
+        "primary_assists": "Primary assists per 90.",
+        "xassists": "Expected assists per 90.",
+        "goals_plus_primary_assists": "Combined goal involvements per 90.",
+        "xgoals_plus_xassists": "Combined expected involvements per 90.",
+        "points_added": "League points added by the player's goal contributions, per 90.",
+        "xpoints_added": "Expected points added, per 90.",
+        "goals_minus_xgoals": "Finishing above expectation, per 90.",
+        "primary_assists_minus_xassists": "Assisting above expectation, per 90.",
+    }),
+    Entry("shot_accuracy", "ASA /players/xgoals", "shots_on_target / shots",
+          "Share of shots on target.", True, False, True,
+          R_SEASON_RATE + " A ratio already, so it is not divided by minutes a "
+          "second time.", table=MODEL_FRAME),
+    Entry("xgoals_per_shot", "ASA /players/xgoals", "xgoals / shots",
+          "Average quality of the chances the player took.", True, False, True,
+          R_SEASON_RATE + " Separates chance quality from chance volume, which "
+          "xgoals_p90 confounds.", table=MODEL_FRAME),
+
+    # -- passing -------------------------------------------------------------
+    _rate_entry("attempted_passes_p90", "ASA /players/xpass", "Passing volume per 90."),
+    Entry("pass_completion_percentage", "ASA /players/xpass", "none (published rate)",
+          "Share of passes completed.", True, False, True, R_SEASON_COMPLETE,
+          table=MODEL_FRAME),
+    Entry("xpass_completion_percentage", "ASA /players/xpass", "none (published rate)",
+          "Completion rate expected given the difficulty of the passes attempted.",
+          True, False, True, R_SEASON_COMPLETE, table=MODEL_FRAME),
+    Entry("passes_completed_over_expected_p100", "ASA /players/xpass",
+          "none (ASA's own per-100 normalisation)",
+          "Passing above expectation, per 100 passes.", True, False, True,
+          R_SEASON_COMPLETE + " Kept as published: re-deriving it per 90 would "
+          "measure passing volume a second time rather than passing quality.",
+          table=MODEL_FRAME),
+    Entry("avg_pass_distance_yds", "ASA /players/xpass", "none",
+          "Mean pass length — a role descriptor, not a quality one.",
+          True, False, True, R_SEASON_COMPLETE, table=MODEL_FRAME),
+    Entry("avg_vertical_pass_distance_yds", "ASA /players/xpass", "none",
+          "Mean forward progression per pass.", True, False, True,
+          R_SEASON_COMPLETE, table=MODEL_FRAME),
+    Entry("share_team_touches", "ASA /players/xpass", "none",
+          "Share of his team's touches the player took.", True, False, True,
+          R_SEASON_COMPLETE + " An involvement measure, and the closest thing "
+          "ASA publishes to a usage rate.", table=MODEL_FRAME),
+    Entry("count_games", "ASA /players/xpass", "none",
+          "Appearances in season T.", True, False, True, R_SEASON_COMPLETE,
+          table=MODEL_FRAME),
+
+    # -- goals added ---------------------------------------------------------
+    *tuple(
+        Entry(f"ga_{a}_p90", "ASA /players/goals-added",
+              "goals_added_above_avg for the action type, per 90",
+              f"Goals added above a positional average through {d}, per 90.",
+              True, False, True,
+              R_SEASON_RATE + " Taken ABOVE AVERAGE, not raw: the benchmark is "
+              "what makes a centre-back's passing comparable to a winger's on "
+              "the same axis.", table=MODEL_FRAME)
+        for a, d in (("dribbling", "carrying the ball"),
+                     ("fouling", "fouls won and conceded"),
+                     ("interrupting", "defensive interventions"),
+                     ("passing", "passing"),
+                     ("receiving", "getting into dangerous positions"),
+                     ("shooting", "shooting"))
+    ),
+    Entry("ga_total_p90", "ASA /players/goals-added",
+          "sum of the six action types, per 90",
+          "Total on-ball value added above a positional average, per 90.",
+          True, False, True,
+          R_SEASON_RATE + " The single best available summary of outfield "
+          "on-ball contribution, and the metric the age-peak search uses.",
+          table=MODEL_FRAME),
+
+    # -- availability --------------------------------------------------------
+    Entry("team_games_scheduled", "ASA /teams/xgoals", "count_games for the club in T",
+          "Fixtures the player's club actually played in season T.",
+          True, False, True,
+          "Season T team aggregate. The denominator for availability, taken "
+          "from the club's own schedule rather than a nominal 34: 2020 ran 23 "
+          "games and expansion clubs do not always play a full season.",
+          table=MODEL_FRAME),
+    Entry("available_minutes", "derived", "team_games_scheduled * 90",
+          "League minutes the player could have played.", True, False, True,
+          R_SEASON_COMPLETE, table=MODEL_FRAME),
+    Entry("minutes_share_of_available", "derived",
+          "minutes_played / available_minutes",
+          "Share of his club's league minutes the player was on the pitch for.",
+          True, False, True,
+          R_SEASON_COMPLETE + " Brief section 13's availability feature. Rises "
+          "above 1 only if ASA's minutes include competitions the club fixture "
+          "count does not, which DQ checks bound.", table=MODEL_FRAME),
+
+    # -- team context and possession ----------------------------------------
+    Entry("team_xgoals_for_p_game", "ASA /teams/xgoals", "xgoals_for / count_games",
+          "Attacking strength of the side the player played in.",
+          True, False, True, R_TEAM_CONTEXT, table=MODEL_FRAME),
+    Entry("team_xgoals_against_p_game", "ASA /teams/xgoals",
+          "xgoals_against / count_games",
+          "Defensive weakness of the side the player played in.",
+          True, False, True, R_TEAM_CONTEXT, table=MODEL_FRAME),
+    Entry("team_points_per_game", "ASA /teams/xgoals", "points / count_games",
+          "League standing of the side, per game.", True, False, True,
+          R_TEAM_CONTEXT, table=MODEL_FRAME),
+    Entry("team_possession_proxy", "ASA /teams/xpass",
+          "passes_for / (passes_for + passes_against)",
+          "Stand-in for possession share. ASA publishes no possession figure.",
+          True, False, True,
+          R_TEAM_CONTEXT + " A PROXY, and named one: passes attempted is a "
+          "standard stand-in for possession but is not possession.",
+          table=MODEL_FRAME),
+    Entry("xg_plus_xa_share_of_team", "derived",
+          "player xgoals_plus_xassists / team xgoals_for",
+          "Share of his club's expected goals the player was responsible for.",
+          True, False, True,
+          R_TEAM_CONTEXT + " Brief section 14's team-relative measure: the same "
+          "six expected goals mean different things in a side that created "
+          "sixty and one that created thirty.", table=MODEL_FRAME),
+    Entry("ga_interrupting_p90_padj", "derived",
+          "ga_interrupting_p90 * 0.5 / (1 - team_possession_proxy)",
+          "Defensive value added, rescaled to a neutral 50% possession share.",
+          True, False, True,
+          R_TEAM_CONTEXT + " A defender in a side holding 60% of the ball has "
+          "40% of the match to intercept in. Applied only to interrupting, the "
+          "one component that is a defensive-opportunity count.",
+          table=MODEL_FRAME),
+
+    # -- goalkeepers ---------------------------------------------------------
+    *_p90_family("ASA /goalkeepers/xgoals", {
+        "gk_shots_faced": "Shots faced per 90 — workload, not quality.",
+        "gk_goals_conceded": "Goals conceded per 90.",
+        "gk_saves": "Saves per 90.",
+        "gk_xgoals_faced": "Expected goals of the shots faced, per 90.",
+    }),
+    Entry("gk_goals_minus_xgoals_p90", "ASA /goalkeepers/xgoals",
+          "goals_minus_xgoals_gk / minutes * 90",
+          "Shot-stopping against expectation, per 90. NEGATIVE IS GOOD — fewer "
+          "goals conceded than the shots faced implied.", True, False, True,
+          R_SEASON_RATE + " The sign follows the source rather than being "
+          "quietly flipped; a flipped sign that nobody documented is how a "
+          "keeper ranking ends up upside down.", table=MODEL_FRAME),
+    Entry("gk_save_percentage", "ASA /goalkeepers/xgoals", "saves / shots_faced",
+          "Share of shots faced that were saved.", True, False, True,
+          R_SEASON_RATE + " Uncorrected for shot quality; "
+          "gk_goals_minus_xgoals_p90 is the corrected version.",
+          table=MODEL_FRAME),
+    Entry("gk_share_headed_shots", "ASA /goalkeepers/xgoals", "none",
+          "Share of shots faced that were headers — a defensive-style "
+          "descriptor of the side in front of him.", True, False, True,
+          R_SEASON_COMPLETE, table=MODEL_FRAME),
+    *tuple(
+        Entry(f"gk_ga_{a}_p90", "ASA /goalkeepers/goals-added",
+              "goals_added_above_avg for the action type, per 90",
+              f"Goalkeeper value added above average through {d}, per 90.",
+              True, False, True, R_SEASON_RATE, table=MODEL_FRAME)
+        for a, d in (("claiming", "claiming crosses"),
+                     ("fielding", "fielding loose balls"),
+                     ("handling", "handling"),
+                     ("passing", "distribution"),
+                     ("shotstopping", "shot-stopping"),
+                     ("sweeping", "sweeping behind the defence"))
+    ),
+    Entry("gk_ga_total_p90", "ASA /goalkeepers/goals-added",
+          "sum of the six goalkeeper action types, per 90",
+          "Total goalkeeper value added above average, per 90.",
+          True, False, True, R_SEASON_RATE, table=MODEL_FRAME),
+
+    # -- career shape --------------------------------------------------------
+    Entry("seasons_observed_to_date", "derived",
+          "count of the player's ASA seasons at or before T",
+          "How many seasons of MLS history this row rests on.",
+          True, False, True, R_LAG, table=MODEL_FRAME),
+    Entry("is_first_observed_season", "derived", "seasons_observed_to_date == 1",
+          "Whether season T is the first MLS season observed for this player.",
+          True, False, True,
+          R_LAG + " Also the flag that explains every null trajectory column on "
+          "the row, so a model is told why they are missing.", table=MODEL_FRAME),
+    Entry("seasons_since_previous_observation", "derived",
+          "season - previous observed season",
+          "Gap since the player was last seen in MLS.", True, False, True,
+          R_LAG + " A player seen in 2017 and again in 2021 has no 'previous "
+          "season' worth the name; the gap is carried so the staleness is a "
+          "feature rather than a silent misdescription.", table=MODEL_FRAME),
+    Entry("career_minutes_to_date", "derived",
+          "cumulative minutes over seasons STRICTLY BEFORE T",
+          "MLS minutes accumulated before season T.", True, False, True,
+          R_LAG + " Excludes season T, which is already a feature.",
+          table=MODEL_FRAME),
+
+    # -- trajectory ----------------------------------------------------------
+    *_trajectory_family("minutes_played", "League minutes"),
+    *_trajectory_family("minutes_share_of_available", "Availability"),
+    *_trajectory_family("xgoals_plus_xassists_p90", "Expected goal involvement per 90"),
+    *_trajectory_family("ga_total_p90", "On-ball value added per 90"),
+    *_trajectory_family("passes_completed_over_expected_p100", "Passing above expectation"),
+
+    Entry("guaranteed_compensation_prev", "model_frame",
+          "as-of compensation at the PREVIOUS prediction date",
+          "What the player was paid a year earlier.", True, False, True,
+          R_LAG + " Taken from the panel's own as-of join one row back, so it "
+          "was knowable a full year before this row's prediction date.",
+          monetary=True, observation_date_column="salary_observed_at",
+          table=MODEL_FRAME),
+    Entry("log_guaranteed_compensation_growth_1y", "derived",
+          "log1p(comp at T) - log1p(comp at T-1)",
+          "One-season log growth in compensation.", True, False, True,
+          R_LAG + " Log growth rather than a difference: both ends span orders "
+          "of magnitude and a $2m rise means different things at each.",
+          monetary=True, observation_date_column="salary_observed_at",
+          mathematically_dependent_on=("guaranteed_compensation",
+                                       "guaranteed_compensation_prev"),
+          table=MODEL_FRAME),
+    Entry("market_value_eur_prev", "model_frame",
+          "as-of valuation at the PREVIOUS prediction date",
+          "What the player was valued at a year earlier.", True, False, True,
+          R_LAG + " Null for an unmatched player, and never imputed — the "
+          "missingness is the survivorship signal the analysis measures.",
+          monetary=True, observation_date_column="mv_observed_at",
+          table=MODEL_FRAME),
+    Entry("log_market_value_eur_growth_1y", "derived",
+          "log1p(value at T) - log1p(value at T-1)",
+          "One-season log growth in market value.", True, False, True,
+          R_LAG + " CIRCULARITY WARNING: Transfermarkt anchors each valuation "
+          "on the previous one, so this is partly a description of the "
+          "valuer's updating rule. DISCOVERY 8.2 requires the Model A / Model "
+          "B split precisely here.",
+          monetary=True, observation_date_column="mv_observed_at",
+          mathematically_dependent_on=("market_value_eur", "market_value_eur_prev"),
+          table=MODEL_FRAME),
+
+    # -- age curve -----------------------------------------------------------
+    Entry("age_squared", "derived", "age_at_league_year_end ** 2",
+          "Quadratic age term.", True, False, True,
+          R_STATIC + " Carried explicitly so a linear baseline can express a "
+          "curve; a tree model ignores it harmlessly.", table=MODEL_FRAME),
+    Entry("position_peak_age_estimated", "derived",
+          "age band with the highest mean ga_total_p90 among seasons STRICTLY "
+          "BEFORE T, per position",
+          "ESTIMATED peak age for the player's position, as it could have been "
+          "known at the prediction date.", True, False, True,
+          "Expanding-window estimate. Fitting a peak on the finished panel and "
+          "using it at 2016 would hand that row a summary of its own future, so "
+          "the estimate at T sees only seasons < T and is null until three have "
+          "accumulated. The 2018 estimate is therefore worse than the 2024 one, "
+          "which is the honest state of the world rather than a defect.",
+          table=MODEL_FRAME),
+    Entry("years_from_position_peak_estimated", "derived",
+          "age_at_league_year_end - position_peak_age_estimated",
+          "Years either side of the position's estimated peak.",
+          True, False, True,
+          "Same expanding-window construction as the peak it is measured from.",
+          mathematically_dependent_on=("age_at_league_year_end",
+                                       "position_peak_age_estimated"),
+          table=MODEL_FRAME),
+
+    # -- targets: Track 1, compensation --------------------------------------
+    _target_entry("target_log_comp_t2", "ASA /players/salaries (MLSPA)",
+                  "log1p(guaranteed compensation for season T+2)",
+                  "TRACK 1 PRIMARY. What the player was paid two seasons on.",
+                  monetary=True),
+    _target_entry("target_comp_doubled_t2", "derived",
+                  "compensation at T+2 >= 2x compensation at the prediction date",
+                  "TRACK 1 breakout flag at T+2."),
+    _target_entry("target_log_comp_t3", "ASA /players/salaries (MLSPA)",
+                  "log1p(guaranteed compensation for season T+3)",
+                  "Track 1 at T+3.", monetary=True),
+    _target_entry("target_comp_doubled_t3", "derived",
+                  "compensation at T+3 >= 2x compensation at the prediction date",
+                  "Track 1 breakout flag at T+3."),
+
+    # -- targets: Track 2, market value --------------------------------------
+    _target_entry("target_log_mv_t2", "TM player_valuations",
+                  "log1p(first valuation within 365d after P+2y)",
+                  "TRACK 2 PRIMARY. Transfermarkt's valuation two years on.",
+                  monetary=True),
+    _target_entry("target_mv_doubled_t2", "derived",
+                  "valuation at T+2 >= 2x valuation at the prediction date",
+                  "TRACK 2 breakout flag at T+2."),
+    _target_entry("target_log_mv_t3", "TM player_valuations",
+                  "log1p(first valuation within 365d after P+3y)",
+                  "Track 2 at T+3 — three usable cohorts, reported as secondary.",
+                  monetary=True),
+    _target_entry("target_mv_doubled_t3", "derived",
+                  "valuation at T+3 >= 2x valuation at the prediction date",
+                  "Track 2 breakout flag at T+3."),
+
+    # -- targets: transfer outcomes ------------------------------------------
+    _target_entry("target_any_fee_transfer_t2", "TM transfers",
+                  "any fee > 0 move wholly inside (P, P+2y]",
+                  "PRIMARY TRANSFER TARGET. The only variant every rolling-origin "
+                  "fold supports (reports/transfer_target_power.md)."),
+    _target_entry("target_significant_transfer_t2", "TM transfers",
+                  "any move at or above the configured threshold inside (P, P+2y]",
+                  "Secondary. Power verdict MARGINAL: 2 of 5 folds. Reported "
+                  "with that verdict attached, never as a headline."),
+    _target_entry("target_max_transfer_fee_eur_t2", "TM transfers",
+                  "largest fee > 0 inside (P, P+2y]",
+                  "Fee magnitude, CONDITIONAL ON A SALE. Null when none happened: "
+                  "a fee of zero and no transfer are different states.",
+                  monetary=True),
+    _target_entry("target_any_fee_transfer_t3", "TM transfers",
+                  "any fee > 0 move wholly inside (P, P+3y]",
+                  "As at T+2, over three years."),
+    _target_entry("target_significant_transfer_t3", "TM transfers",
+                  "any move at or above the threshold inside (P, P+3y]",
+                  "Secondary. Power verdict MARGINAL."),
+    _target_entry("target_max_transfer_fee_eur_t3", "TM transfers",
+                  "largest fee > 0 inside (P, P+3y]",
+                  "Fee magnitude at T+3, conditional on a sale.", monetary=True),
+    Entry("transfer_target_ambiguous_t2", "TM transfers",
+          "count of events overlapping (P, P+2y] without being contained by it",
+          "Moves that cannot be placed inside or outside the label window.",
+          False, True, False,
+          "Bookkeeping for the target side. An event that may or may not have "
+          "happened by the horizon cannot be a label for it; excluding it "
+          "silently would make the exclusion invisible.",
+          model_usage="missingness analysis", table=MODEL_FRAME),
+    Entry("transfer_target_ambiguous_t3", "TM transfers",
+          "as above over (P, P+3y]", "As above at T+3.",
+          False, True, False, "Bookkeeping for the target side.",
+          model_usage="missingness analysis", table=MODEL_FRAME),
+)
+
 # Fields present in a source but deliberately excluded from the panel, with the
 # reason. Section 25 asks what was checked, not only what was kept — an audit
 # that lists only the survivors cannot be checked for omissions.
@@ -307,22 +721,62 @@ BANNED: tuple[tuple[str, str, str], ...] = (
 )
 
 
+ALL_ENTRIES: tuple[Entry, ...] = REGISTRY + MODEL_FRAME_REGISTRY
+
+# The two audited artifacts, and the columns each is allowed to inherit from the
+# other. `model_frame` carries a subset of `prediction_points` forward unchanged;
+# those columns keep their original declaration rather than being redeclared,
+# because two declarations of one column are two things that can disagree.
+AUDITED_TABLES = {
+    PREDICTION_POINTS: "prediction_points.parquet",
+    MODEL_FRAME: "model_frame.parquet",
+}
+
+
 def audit_coverage(cfg: Config) -> dict:
-    """Every panel column must have a registry entry, and vice versa.
+    """Every column of every audited table must have a registry entry, and vice versa.
 
     The guard that keeps this document honest. A new column with no declared
-    leakage status fails here rather than silently entering the panel with no
-    audit trail.
+    leakage status fails here rather than silently entering a table with no
+    audit trail — and since Phase 4 that includes the model frame, where the
+    features and the targets live and where a mistake would actually cost
+    something.
     """
-    panel = pd.read_parquet(cfg.path("processed") / "prediction_points.parquet")
-    declared = {e.name for e in REGISTRY}
-    actual = set(panel.columns)
+    processed = cfg.path("processed")
+    declared_by_table = {
+        PREDICTION_POINTS: {e.name for e in REGISTRY},
+        MODEL_FRAME: {e.name for e in ALL_ENTRIES},
+    }
+
+    tables = {}
+    for table, filename in AUDITED_TABLES.items():
+        path = processed / filename
+        if not path.exists():
+            tables[table] = {"present": False, "columns": 0,
+                             "undeclared_columns": [], "declared_but_absent": [],
+                             "complete": False}
+            continue
+        actual = set(pd.read_parquet(path).columns)
+        declared = declared_by_table[table]
+        own = {e.name for e in ALL_ENTRIES if e.table == table}
+        tables[table] = {
+            "present": True,
+            "columns": len(actual),
+            "undeclared_columns": sorted(actual - declared),
+            # A column declared FOR THIS TABLE that is not in it. Entries owned
+            # by the other table are carried, not missing.
+            "declared_but_absent": sorted(own - actual),
+            "complete": not (actual - declared) and not (own - actual),
+        }
+
     return {
-        "panel_columns": len(actual),
-        "registry_entries": len(REGISTRY),
-        "undeclared_columns": sorted(actual - declared),
-        "declared_but_absent": sorted(declared - actual),
-        "complete": not (actual - declared) and not (declared - actual),
+        "tables": tables,
+        "registry_entries": len(ALL_ENTRIES),
+        # Kept for the documents and for callers that predate the second table.
+        "panel_columns": tables[PREDICTION_POINTS]["columns"],
+        "undeclared_columns": tables[PREDICTION_POINTS]["undeclared_columns"],
+        "declared_but_absent": tables[PREDICTION_POINTS]["declared_but_absent"],
+        "complete": all(t["complete"] for t in tables.values() if t["present"]),
     }
 
 
@@ -471,12 +925,28 @@ def render_data_dictionary(cfg: Config, coverage: dict) -> str:
         "disagree.",
         "",
         f"Generated: {dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')}",
-        f"Panel: `data/processed/prediction_points.parquet`, "
-        f"{coverage['panel_columns']} columns, all declared.",
+        "",
+        "Two tables, both audited here and both guarded: a column in either with "
+        "no declaration fails the build.",
+        "",
+        "| Table | Columns | What it is |",
+        "| --- | ---: | --- |",
+        f"| `data/processed/prediction_points.parquet` | "
+        f"{coverage['tables'][PREDICTION_POINTS]['columns']} | The point-in-time "
+        "raw material. One row per (player, feature season), every monetary value "
+        "joined as-of the prediction date, nothing derived. |",
+        f"| `data/processed/model_frame.parquet` | "
+        f"{coverage['tables'][MODEL_FRAME]['columns']} | What Phase 5 fits on: a "
+        "subset of the panel carried forward unchanged, plus the engineered "
+        "features and the targets. |",
         "",
         "The unit is one **prediction point**: a player, a feature season T, and a "
         "prediction date of 1 February of T+1. Every value in the row was knowable "
-        "on that date unless the Usage column says otherwise.",
+        "on that date unless the Usage column says otherwise — and `target` in "
+        "that column means the opposite: the value describes the future by "
+        "construction and must never enter a feature matrix.",
+        "",
+        "## `prediction_points` — the point-in-time panel",
         "",
         "| Column | Source | Transformation | Meaning | Usage |",
         "| --- | --- | --- | --- | --- |",
@@ -484,6 +954,38 @@ def render_data_dictionary(cfg: Config, coverage: dict) -> str:
     for e in REGISTRY:
         L.append(f"| `{e.name}` | {e.source} | {e.transformation} | {e.meaning} | "
                  f"{e.model_usage} |")
+
+    features = [e for e in MODEL_FRAME_REGISTRY if e.model_usage != "target"]
+    tgts = [e for e in MODEL_FRAME_REGISTRY if e.model_usage == "target"]
+    L += [
+        "",
+        "## `model_frame` — features",
+        "",
+        f"{len(features)} engineered columns, on top of the panel columns carried "
+        "forward. Season-T rates are safe because a finished season has a finished "
+        "box score; trajectory columns are safe because every shift looks "
+        "backwards and asserts its own row ordering.",
+        "",
+        "| Column | Source | Transformation | Meaning | Usage |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for e in features:
+        L.append(f"| `{e.name}` | {e.source} | {e.transformation} | {e.meaning} | "
+                 f"{e.model_usage} |")
+    L += [
+        "",
+        "## `model_frame` — targets",
+        "",
+        f"{len(tgts)} columns. **None may enter a feature matrix.** Each is null "
+        "where the horizon has not been reached or the outcome was not observed, "
+        "and none is ever imputed: target missingness is an outcome in its own "
+        "right, not a gap to be filled.",
+        "",
+        "| Column | Source | Transformation | Meaning |",
+        "| --- | --- | --- | --- |",
+    ]
+    for e in tgts:
+        L.append(f"| `{e.name}` | {e.source} | {e.transformation} | {e.meaning} |")
     L += [
         "",
         "## Fields deliberately excluded",
@@ -502,9 +1004,9 @@ def render_data_dictionary(cfg: Config, coverage: dict) -> str:
 
 
 def render_leakage_audit(cfg: Config, coverage: dict) -> str:
-    monetary = [e for e in REGISTRY if e.monetary]
-    unsafe = [e for e in REGISTRY if not e.safe_for_model]
-    future = [e for e in REGISTRY if e.future_information_possible]
+    monetary = [e for e in ALL_ENTRIES if e.monetary]
+    unsafe = [e for e in ALL_ENTRIES if not e.safe_for_model]
+    future = [e for e in ALL_ENTRIES if e.future_information_possible]
 
     L = [
         "# LEAKAGE_AUDIT.md",
@@ -559,19 +1061,33 @@ def render_leakage_audit(cfg: Config, coverage: dict) -> str:
         "| `DQ-020` sweeps every date column in every interim table | A new table "
         "or column carrying future dates that nobody remembered to check | "
         "`quality.check_no_future_dates_anywhere` |",
+        "| Every lag goes through one function that asserts its row ordering | A "
+        "`shift(-1)`, which produces a feature built from season T+1 and looks "
+        "like a column of plausible numbers | `trajectory.lag_within_player` |",
+        "| Targets are built in a separate module, from the panel, after every "
+        "feature | A target reaching a feature through a shared intermediate "
+        "frame | `build_model_frame.build` step 3 |",
+        "| The age peak is an expanding-window estimate | A curve fitted on the "
+        "finished panel handing a 2016 row a summary of its own future | "
+        "`trajectory.expanding_peak_age` |",
+        "| Both tables are coverage-guarded, not just the panel | A Phase 4 "
+        "feature entering the model frame with no declared leakage status | "
+        "`registry.audit_coverage` |",
         "",
         "## Column-level audit",
         "",
         f"{coverage['registry_entries']} declarations covering "
-        f"{coverage['panel_columns']} panel columns; "
-        f"{len(coverage['undeclared_columns'])} undeclared.",
+        f"{coverage['tables'][PREDICTION_POINTS]['columns']} panel columns and "
+        f"{coverage['tables'][MODEL_FRAME]['columns']} model-frame columns; "
+        f"{sum(len(t['undeclared_columns']) for t in coverage['tables'].values())} "
+        "undeclared.",
         "",
-        "| Column | Available at prediction date | Future information possible | Safe for model | Reason |",
-        "| --- | :---: | :---: | :---: | --- |",
+        "| Column | Table | Available at prediction date | Future information possible | Safe for model | Reason |",
+        "| --- | --- | :---: | :---: | :---: | --- |",
     ]
     tick = {True: "yes", False: "no"}
-    for e in REGISTRY:
-        L.append(f"| `{e.name}` | {tick[e.available_at_prediction_date]} | "
+    for e in ALL_ENTRIES:
+        L.append(f"| `{e.name}` | `{e.table}` | {tick[e.available_at_prediction_date]} | "
                  f"{tick[e.future_information_possible]} | "
                  f"{'**yes**' if e.safe_for_model else 'no'} | {e.reason} |")
 
@@ -594,8 +1110,10 @@ def render_leakage_audit(cfg: Config, coverage: dict) -> str:
         "### Columns that describe the future",
         "",
         "These exist so target-side missingness can be analysed as an outcome "
-        "(brief sections 12 and 46) rather than dropped. **None may enter a "
-        "feature matrix**, and Phase 4 inherits that as a hard constraint.",
+        "(brief sections 12 and 46) rather than dropped, and — since Phase 4 — "
+        "because a supervised project needs labels. **None may enter a feature "
+        "matrix.** Phase 5 inherits that as a hard constraint, and "
+        "`tests/test_model_frame.py` asserts it on the artifact.",
         "",
         "| Column | Purpose |",
         "| --- | --- |",
@@ -616,7 +1134,8 @@ def render_leakage_audit(cfg: Config, coverage: dict) -> str:
     ]
     for e in monetary:
         deps = ", ".join(f"`{d}`" for d in e.mathematically_dependent_on) or "—"
-        L.append(f"| `{e.name}` | {e.meaning} | `{e.observation_date_column}` | "
+        obs = f"`{e.observation_date_column}`" if e.observation_date_column else "—"
+        L.append(f"| `{e.name}` | {e.meaning} | {obs} | "
                  f"{tick[e.available_at_prediction_date]} | "
                  f"{tick[e.future_information_possible]} | "
                  f"{tick[e.derived_from_target]} | {deps} | "
@@ -670,13 +1189,32 @@ def render_leakage_audit(cfg: Config, coverage: dict) -> str:
     return "\n".join(L)
 
 
+def output_root(cfg: Config):
+    """Where the generated documents go, which is not always the repository root.
+
+    `DATA_DICTIONARY.md` and `LEAKAGE_AUDIT.md` describe THE project's canonical
+    build and are committed, so only the canonical config may write them.
+
+    Both directions of this have now gone wrong once. Deriving the root as
+    `processed/../..` broke when a config redirected the data layers, and the
+    ASA-only tier wrote its audit documents into a scratch directory instead of
+    the repo. Resolving the root from the package fixed that and introduced the
+    opposite fault: the ASA-only tier then overwrote the committed documents
+    with an ASA-only build, silently, because the run reports success either
+    way. A non-default config now writes beside its own reports, and says so.
+    """
+    if cfg.source_path.resolve() == (project_root() / DEFAULT_CONFIG_PATH).resolve():
+        return project_root()
+    log.warning("non-default config (%s) -- writing %s and %s under %s instead "
+                "of the repository root, which belongs to the canonical build",
+                cfg.source_path.name, DATA_DICTIONARY, LEAKAGE_AUDIT,
+                cfg.path("reports"))
+    return cfg.path("reports")
+
+
 def run(cfg: Config) -> dict:
     coverage = audit_coverage(cfg)
-    # Repository root, resolved from the package rather than from a data path.
-    # Deriving it as processed/../.. broke as soon as a config redirected the
-    # data layers: the ASA-only tier ran with paths under asa_only_run/ and
-    # overwrote the primary build's audit documents at the repo root.
-    root = project_root()
+    root = output_root(cfg)
 
     (root / DATA_DICTIONARY).write_text(
         render_data_dictionary(cfg, coverage), encoding="utf-8")
@@ -684,17 +1222,20 @@ def run(cfg: Config) -> dict:
         render_leakage_audit(cfg, coverage), encoding="utf-8")
     (cfg.path("reports") / "feature_registry.json").write_text(
         json.dumps({"coverage": coverage,
-                    "entries": [asdict(e) for e in REGISTRY],
+                    "entries": [asdict(e) for e in ALL_ENTRIES],
                     "banned": [{"field": n, "source": s, "reason": w}
                                for n, s, w in BANNED]},
                    indent=2, default=str), encoding="utf-8")
 
-    log.info("wrote %s and %s (%d entries, %d panel columns)",
-             DATA_DICTIONARY, LEAKAGE_AUDIT,
-             coverage["registry_entries"], coverage["panel_columns"])
+    log.info("wrote %s and %s (%d entries; %s)",
+             DATA_DICTIONARY, LEAKAGE_AUDIT, coverage["registry_entries"],
+             ", ".join(f"{t} {v['columns']} columns"
+                       for t, v in coverage["tables"].items() if v["present"]))
     if not coverage["complete"]:
-        log.error("registry incomplete -- undeclared: %s; declared but absent: %s",
-                  coverage["undeclared_columns"], coverage["declared_but_absent"])
+        for table, v in coverage["tables"].items():
+            if v["present"] and not v["complete"]:
+                log.error("%s incomplete -- undeclared: %s; declared but absent: %s",
+                          table, v["undeclared_columns"], v["declared_but_absent"])
         raise SystemExit(1)
     return coverage
 
