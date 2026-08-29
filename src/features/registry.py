@@ -449,16 +449,19 @@ MODEL_FRAME_REGISTRY: tuple[Entry, ...] = (
           "from the club's own schedule rather than a nominal 34: 2020 ran 23 "
           "games and expansion clubs do not always play a full season.",
           table=MODEL_FRAME),
-    Entry("available_minutes", "derived", "team_games_scheduled * 90",
-          "League minutes the player could have played.", True, False, True,
-          R_SEASON_COMPLETE, table=MODEL_FRAME),
     Entry("minutes_share_of_available", "derived",
-          "minutes_played / available_minutes",
+          "minutes_played / (team_games_scheduled * 90)",
           "Share of his club's league minutes the player was on the pitch for.",
           True, False, True,
-          R_SEASON_COMPLETE + " Brief section 13's availability feature. Rises "
-          "above 1 only if ASA's minutes include competitions the club fixture "
-          "count does not, which DQ checks bound.", table=MODEL_FRAME),
+          R_SEASON_COMPLETE + " Brief section 13's availability feature. "
+          "**Exceeds 1.0 on 365 of 5,515 population rows (6.6%), to a maximum "
+          "of 1.14.** The cause is measured, not assumed: those players made no "
+          "more appearances than their club played fixtures, so it is not extra "
+          "competitions — ASA counts elapsed minutes including stoppage time, "
+          "and an ever-present player therefore accumulates slightly more than "
+          "90 per match. The values are NOT clipped. A clip would turn 'played "
+          "every minute of a long season' into 'played every minute', which is "
+          "the distinction the feature exists to make.", table=MODEL_FRAME),
 
     # -- team context and possession ----------------------------------------
     Entry("team_xgoals_for_p_game", "ASA /teams/xgoals", "xgoals_for / count_games",

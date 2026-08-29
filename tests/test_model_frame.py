@@ -223,6 +223,30 @@ class TestTargetsMeanWhatTheySay:
 
 
 @requires_frame
+class TestNoExactDuplicateFeatures:
+    def test_no_pair_is_a_deterministic_restatement(self, summary) -> None:
+        """r = 1.000 means one column IS another. `available_minutes` was
+        `team_games_scheduled * 90` and was removed rather than reported;
+        anything else reaching 1.000 should be removed too, not documented."""
+        exact = [p for p in summary["near_duplicate_feature_pairs"]
+                 if abs(p["pearson_r"]) >= 0.9999]
+        assert not exact, exact
+
+    def test_the_known_near_duplicates_are_still_the_known_ones(self, summary) -> None:
+        """Brief §19's audit belongs to Phase 5, but a NEW pair above 0.95
+        appearing without anyone noticing is how it gets skipped."""
+        found = {tuple(sorted((p["a"], p["b"])))
+                 for p in summary["near_duplicate_feature_pairs"]}
+        expected = {
+            ("ga_interrupting_p90", "ga_interrupting_p90_padj"),
+            ("minutes_played_trailing_3y_mean",
+             "minutes_share_of_available_trailing_3y_mean"),
+            ("minutes_played_prev", "minutes_share_of_available_prev"),
+        }
+        assert found == expected, {"new": found - expected, "gone": expected - found}
+
+
+@requires_frame
 class TestRegistryCoversTheModelFrame:
     def test_every_column_is_declared(self) -> None:
         coverage = audit_coverage(cfg)

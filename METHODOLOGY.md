@@ -521,20 +521,30 @@ either with no registry entry fails the build.
 
 | Family | Columns | Note |
 | --- | ---: | --- |
-| Outfield per-90 rates | 16 | Rates, never totals — a total is minutes in disguise |
-| Passing | 8 | ASA's `p100` normalisation kept as published |
-| Goals added above average | 7 | Above average, not raw; that benchmark is what makes a centre-back's passing comparable to a winger's |
-| Availability | 3 | Denominated by the club's own fixture count, not a nominal 34 |
+| Outfield per-90 rates and ratios | 16 | Rates, never totals — a total is minutes in disguise |
+| Passing | 7 | ASA's `p100` normalisation kept as published |
+| Goals added above average | 10 | Above average, not raw; that benchmark is what makes a centre-back's passing comparable to a winger's |
+| Availability | 2 | Denominated by the club's own fixture count, not a nominal 34 |
 | Team context and possession | 6 | Null for a pooled multi-club season |
 | Goalkeeper set | 14 | A separate scale, not a special case |
-| Career shape and trajectory | 19 | Lags, deltas, trailing means |
+| Career shape and trajectory | 16 | Lags, deltas, trailing means |
 | Monetary growth | 4 | Log growth; the market-value pair carries a circularity warning |
 | Age curve | 3 | Expanding-window peak estimate |
+| Scale flag (`is_goalkeeper`) | 1 | Which of the two feature sets applies |
+| **Total** | **79** | |
 
 ### 12.2 The four rules that shape it
 
 **Rates, not totals.** Minutes travel as their own feature so a model can weigh
 "good" against "played a lot" rather than being handed their product.
+
+Availability exceeds 1.0 on 365 of 5,515 population rows, to a maximum of 1.14.
+The cause was measured rather than assumed: those players made no more
+appearances than their club played fixtures, so it is not extra competitions —
+ASA counts elapsed minutes including stoppage time, so an ever-present player
+accumulates slightly more than 90 a match. **The values are not clipped.** A
+clip would turn "played every minute of a long season" into "played every
+minute", which is the distinction the feature exists to make.
 
 **A season-T aggregate needs no as-of join.** A finished season has a finished
 box score and no part of it arrives later. This is safe *because* the prediction
@@ -572,7 +582,26 @@ in 2021 has no "previous season" worth the name;
 `seasons_since_previous_observation` carries the gap so staleness is a feature
 instead of a silent misdescription.
 
-### 12.4 League strength: still none
+### 12.4 Collinearity, found here and handed to Phase 5
+
+Brief §19 assigns the multicollinearity audit to Phase 5, against the assembled
+matrix. Phase 4 runs a pre-scan anyway — every numeric outfield feature pair
+above |r| = 0.95 — so Phase 5 inherits a list rather than a surprise. It is
+recorded in `_model_frame_summary.json` and reproduced by each build.
+
+One pair was found at r = 1.000 and **removed rather than reported**:
+`available_minutes` was `team_games_scheduled × 90`, a deterministic restatement
+of another feature. Shipping that deliberately would be worse than missing it.
+
+Three pairs remain, all kept:
+
+| Pair | r | Why it stays |
+| --- | ---: | --- |
+| `ga_interrupting_p90` ~ `ga_interrupting_p90_padj` | +0.997 | The possession adjustment is real but small against between-player variance: the proxy runs 0.39–0.61 (sd 0.038), so the multiplier spans 0.82–1.29 while the underlying rate varies far more. Brief §14 asks for a possession-adjusted metric; this is the honest measurement of how much it changes, and Phase 5 should not carry both into a linear model. |
+| `minutes_played_trailing_3y_mean` ~ `minutes_share_of_available_trailing_3y_mean` | +0.984 | They differ only where fixture counts do — 2020, and expansion clubs — which is precisely the case the normalisation exists for. |
+| `minutes_played_prev` ~ `minutes_share_of_available_prev` | +0.974 | As above. |
+
+### 12.5 League strength: still none
 
 Phase 3 established the adjustment is infeasible here — zero of 1,036 arrivals
 and 651 departures have performance observed on both sides, and the obvious

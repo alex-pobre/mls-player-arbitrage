@@ -165,9 +165,14 @@ def availability(spine: pd.DataFrame, team_xg: pd.DataFrame) -> pd.DataFrame:
 
     out = spine[["player_id", "season"]].copy()
     out["team_games_scheduled"] = club_games
-    out["available_minutes"] = club_games * MINUTES_PER_GAME
+    # `available_minutes` is `team_games_scheduled * 90` and correlates with it
+    # at exactly 1.000. It stays a local, not a column: shipping a deterministic
+    # restatement of another feature is the kind of thing brief section 19's
+    # multicollinearity audit exists to catch, and putting it there deliberately
+    # would be worse than missing it.
+    available = club_games * MINUTES_PER_GAME
     out["minutes_share_of_available"] = _safe_ratio(
-        spine["minutes_played"], out["available_minutes"])
+        spine["minutes_played"], available)
     return out
 
 
@@ -311,7 +316,7 @@ def build(panel: pd.DataFrame, interim: Path) -> pd.DataFrame:
     outfield_cols = [c for c in feats.columns
                      if c not in gk_cols
                      and c not in ("player_id", "season", "is_goalkeeper",
-                                   "team_games_scheduled", "available_minutes",
+                                   "team_games_scheduled",
                                    "minutes_share_of_available", "count_games")]
     feats.loc[is_gk, outfield_cols] = np.nan
     feats.loc[~is_gk, gk_cols] = np.nan

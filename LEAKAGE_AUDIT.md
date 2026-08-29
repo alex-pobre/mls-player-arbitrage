@@ -2,7 +2,7 @@
 
 **Generated** by `python -m src.features.registry`. The declarations live in `src/features/registry.py` beside the code, and a panel column with no declaration fails the build. A leakage audit maintained separately from the panel drifts the moment a column is added, and a drifted audit is worse than none: it reassures a reader about a table that no longer exists.
 
-Generated: 2026-08-29T02:05:35+00:00
+Generated: 2026-08-29T02:12:55+00:00
 Snapshot (`as_of_date`): 2026-08-26
 
 ## The question this answers
@@ -32,7 +32,7 @@ Leakage here is prevented by table design rather than by review discipline, beca
 
 ## Column-level audit
 
-143 declarations covering 47 panel columns and 138 model-frame columns; 0 undeclared.
+142 declarations covering 47 panel columns and 137 model-frame columns; 0 undeclared.
 
 | Column | Table | Available at prediction date | Future information possible | Safe for model | Reason |
 | --- | --- | :---: | :---: | :---: | --- |
@@ -115,8 +115,7 @@ Leakage here is prevented by table design rather than by review discipline, beca
 | `ga_shooting_p90` | `model_frame` | yes | no | **yes** | Season T rate, computed from a season that had finished before the prediction date. Per 90 minutes rather than as a total, so it measures output and not playing time; minutes travel separately. Taken ABOVE AVERAGE, not raw: the benchmark is what makes a centre-back's passing comparable to a winger's on the same axis. |
 | `ga_total_p90` | `model_frame` | yes | no | **yes** | Season T rate, computed from a season that had finished before the prediction date. Per 90 minutes rather than as a total, so it measures output and not playing time; minutes travel separately. The single best available summary of outfield on-ball contribution, and the metric the age-peak search uses. |
 | `team_games_scheduled` | `model_frame` | yes | no | **yes** | Season T team aggregate. The denominator for availability, taken from the club's own schedule rather than a nominal 34: 2020 ran 23 games and expansion clubs do not always play a full season. |
-| `available_minutes` | `model_frame` | yes | no | **yes** | Season T aggregate, complete before the 1 February T+1 prediction date. Would be unsafe under a mid-season prediction convention. |
-| `minutes_share_of_available` | `model_frame` | yes | no | **yes** | Season T aggregate, complete before the 1 February T+1 prediction date. Would be unsafe under a mid-season prediction convention. Brief section 13's availability feature. Rises above 1 only if ASA's minutes include competitions the club fixture count does not, which DQ checks bound. |
+| `minutes_share_of_available` | `model_frame` | yes | no | **yes** | Season T aggregate, complete before the 1 February T+1 prediction date. Would be unsafe under a mid-season prediction convention. Brief section 13's availability feature. **Exceeds 1.0 on 365 of 5,515 population rows (6.6%), to a maximum of 1.14.** The cause is measured, not assumed: those players made no more appearances than their club played fixtures, so it is not extra competitions — ASA counts elapsed minutes including stoppage time, and an ever-present player therefore accumulates slightly more than 90 per match. The values are NOT clipped. A clip would turn 'played every minute of a long season' into 'played every minute', which is the distinction the feature exists to make. |
 | `team_xgoals_for_p_game` | `model_frame` | yes | no | **yes** | Season T team aggregate, complete before the prediction date. NULL for a pooled multi-club season, where the totals belong to no single club and ASA publishes no per-club minutes split. |
 | `team_xgoals_against_p_game` | `model_frame` | yes | no | **yes** | Season T team aggregate, complete before the prediction date. NULL for a pooled multi-club season, where the totals belong to no single club and ASA publishes no per-club minutes split. |
 | `team_points_per_game` | `model_frame` | yes | no | **yes** | Season T team aggregate, complete before the prediction date. NULL for a pooled multi-club season, where the totals belong to no single club and ASA publishes no per-club minutes split. |

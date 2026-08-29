@@ -2,14 +2,14 @@
 
 **Generated** by `python -m src.features.registry` from the declarations in `src/features/registry.py`. Do not edit by hand — edit the registry, which is also what the leakage audit is rendered from, so the two cannot disagree.
 
-Generated: 2026-08-29T02:05:35+00:00
+Generated: 2026-08-29T02:12:55+00:00
 
 Two tables, both audited here and both guarded: a column in either with no declaration fails the build.
 
 | Table | Columns | What it is |
 | --- | ---: | --- |
 | `data/processed/prediction_points.parquet` | 47 | The point-in-time raw material. One row per (player, feature season), every monetary value joined as-of the prediction date, nothing derived. |
-| `data/processed/model_frame.parquet` | 138 | What Phase 5 fits on: a subset of the panel carried forward unchanged, plus the engineered features and the targets. |
+| `data/processed/model_frame.parquet` | 137 | What Phase 5 fits on: a subset of the panel carried forward unchanged, plus the engineered features and the targets. |
 
 The unit is one **prediction point**: a player, a feature season T, and a prediction date of 1 February of T+1. Every value in the row was knowable on that date unless the Usage column says otherwise — and `target` in that column means the opposite: the value describes the future by construction and must never enter a feature matrix.
 
@@ -67,7 +67,7 @@ The unit is one **prediction point**: a player, a feature season T, and a predic
 
 ## `model_frame` — features
 
-82 engineered columns, on top of the panel columns carried forward. Season-T rates are safe because a finished season has a finished box score; trajectory columns are safe because every shift looks backwards and asserts its own row ordering.
+81 engineered columns, on top of the panel columns carried forward. Season-T rates are safe because a finished season has a finished box score; trajectory columns are safe because every shift looks backwards and asserts its own row ordering.
 
 | Column | Source | Transformation | Meaning | Usage |
 | --- | --- | --- | --- | --- |
@@ -103,8 +103,7 @@ The unit is one **prediction point**: a player, a feature season T, and a predic
 | `ga_shooting_p90` | ASA /players/goals-added | goals_added_above_avg for the action type, per 90 | Goals added above a positional average through shooting, per 90. | feature |
 | `ga_total_p90` | ASA /players/goals-added | sum of the six action types, per 90 | Total on-ball value added above a positional average, per 90. | feature |
 | `team_games_scheduled` | ASA /teams/xgoals | count_games for the club in T | Fixtures the player's club actually played in season T. | feature |
-| `available_minutes` | derived | team_games_scheduled * 90 | League minutes the player could have played. | feature |
-| `minutes_share_of_available` | derived | minutes_played / available_minutes | Share of his club's league minutes the player was on the pitch for. | feature |
+| `minutes_share_of_available` | derived | minutes_played / (team_games_scheduled * 90) | Share of his club's league minutes the player was on the pitch for. | feature |
 | `team_xgoals_for_p_game` | ASA /teams/xgoals | xgoals_for / count_games | Attacking strength of the side the player played in. | feature |
 | `team_xgoals_against_p_game` | ASA /teams/xgoals | xgoals_against / count_games | Defensive weakness of the side the player played in. | feature |
 | `team_points_per_game` | ASA /teams/xgoals | points / count_games | League standing of the side, per game. | feature |

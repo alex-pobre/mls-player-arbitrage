@@ -74,6 +74,37 @@ CARRIED = (
 )
 
 
+# Above this absolute Pearson correlation, two features are close enough to
+# being the same column that a linear model cannot separate them. Not a failure
+# condition -- brief section 19 assigns the multicollinearity audit to Phase 5,
+# against the assembled matrix -- but the pairs are found here so Phase 5
+# inherits a list rather than a surprise.
+NEAR_DUPLICATE_THRESHOLD = 0.95
+
+
+def near_duplicate_pairs(frame: pd.DataFrame, columns: list[str],
+                         threshold: float = NEAR_DUPLICATE_THRESHOLD) -> list[dict]:
+    """Feature pairs correlating above ``threshold``, computed on the outfield rows.
+
+    Goalkeeper rows are excluded because the two feature sets are disjoint by
+    construction: every outfield column is null for a keeper, so pooling them
+    would compute each correlation on whichever rows happen to have both, which
+    is not a population.
+    """
+    outfield = frame[~frame["is_goalkeeper"].astype(bool)]
+    numeric = [c for c in columns
+               if not c.startswith("gk_")
+               and pd.api.types.is_numeric_dtype(frame[c])]
+    corr = outfield[numeric].astype(float).corr()
+    pairs = []
+    for i, a in enumerate(numeric):
+        for b in numeric[i + 1:]:
+            r = corr.loc[a, b]
+            if pd.notna(r) and abs(r) >= threshold:
+                pairs.append({"a": a, "b": b, "pearson_r": round(float(r), 4)})
+    return sorted(pairs, key=lambda d: -abs(d["pearson_r"]))
+
+
 def build(cfg: Config) -> tuple[pd.DataFrame, dict]:
     processed = cfg.path("processed")
     interim = cfg.path("interim")
@@ -110,6 +141,8 @@ def build(cfg: Config) -> tuple[pd.DataFrame, dict]:
 
     pop = frame["in_population"]
     summary = {
+        "near_duplicate_feature_pairs": near_duplicate_pairs(
+            frame[pop], feature_columns),
         "built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "as_of_date": str(cfg.as_of_date),
         "overlay_enabled": cfg.overlay_enabled,
@@ -144,6 +177,9 @@ def main() -> None:
     a = ap.parse_args()
     _, summary = build(load_config(a.config))
 
+    for pair in summary["near_duplicate_feature_pairs"]:
+        log.info("near-duplicate features r=%+.3f  %s ~ %s",
+                 pair["pearson_r"], pair["a"], pair["b"])
     thin = {c: v for c, v in summary["feature_coverage_in_population"].items()
             if v < 0.50}
     if thin:
