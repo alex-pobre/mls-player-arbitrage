@@ -195,6 +195,23 @@ stability to input noise against **0.41** to how its components are weighted.
 Full tables in
 [`reports/business_evaluation.md`](reports/business_evaluation.md).
 
+**A post-hoc exploration then tried to beat that answer and did not.** Three
+further §31 signal classes — production trajectory, playing-time growth, and
+deviation from a position-specific ageing curve — were run through the same
+apparatus with age controlled from the start. Two carry nothing. The third is
+three times the pre-registered signal, does not survive a change of model
+family, and ranks a twenty-player portfolio at **−0.141** median log growth,
+worse than random. Details in [PHASE6B_REVIEW.md](PHASE6B_REVIEW.md) and
+METHODOLOGY §19–20, labelled post-hoc throughout.
+
+That exploration did produce one constructive result. Track 1's target was
+compensation *level* at T+2, which is largely a number the model already holds:
+knowing a player's current salary explains **61%** of his salary two years later
+and **none** of his salary growth. On a properly de-persisted growth target the
+R² falls from 0.715 to 0.253 and the margin over the naive baseline rises from
+**+0.107 to +0.285**. Lower R², better model — which is why the margin is the
+number this repository reports.
+
 ---
 
 ## Running it
@@ -339,6 +356,7 @@ Still to come: `SCOUTING_FRAMEWORK.md`, `DECISION_FRAMEWORK.md`,
 | 4 | Features and targets | ✅ complete |
 | 5 | Modelling and temporal validation | ✅ complete |
 | 6 | Backtest, undervaluation signal, Opportunity Score | ✅ complete |
+| 6b | Post-hoc: three further §31 signals, and a growth target | ✅ complete |
 | 7 | Dashboard, scouting layer, documentation | next |
 
 Each phase ends at a gate: build → test → audit → review → stop.
