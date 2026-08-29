@@ -153,6 +153,16 @@ numbers are the finding.
 
 ## 7. Key findings
 
+**The one-line summary, stated rather than left to be inferred from a table: this
+is a well-built system that beats chance comfortably and has not yet been shown
+to beat a simple rule.** Against random selection the model's twenty-player
+shortlist is worth +0.917 median log market-value growth to −0.098. Against
+simply picking the cheapest available players it is worth +0.917 to +0.876, with
+overlapping bootstrap intervals and outcome coverage of 99% against 63% — the two
+are not even measured on the same population. Everything below should be read
+against that sentence.
+
+
 **1. Ranking on current performance destroys value.** Every performance-ranked
 baseline in the backtest is negative — highest on-ball value added −0.166,
 highest goals per 90 −0.300 — and ranking on current market value is **−0.533**
