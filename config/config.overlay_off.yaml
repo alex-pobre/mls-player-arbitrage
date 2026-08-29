@@ -421,3 +421,92 @@ targets:
   significant_transfer_power_verdict: MARGINAL
   primary_transfer_target: target_any_fee_transfer_t2
 
+
+# ---------------------------------------------------------------------------
+# PHASE 6 -- business evaluation, undervaluation signal, Opportunity Score
+#
+# Every threshold below is PRE-REGISTERED in METHODOLOGY.md section 17 and was
+# written before any Phase 6 result existed. They live here rather than in code
+# so a reader can see what the verdicts were set against, and so changing one is
+# a visible diff rather than an edit buried in a module.
+# ---------------------------------------------------------------------------
+
+evaluation:
+
+  # --- section 17.1: the undervaluation signal's verdict thresholds ---------
+  signal:
+    # Folds in which the increment over the price-only model must be positive
+    # for a PASS. Five folds are scored, so this is "all but one".
+    min_positive_folds: 4
+    # Below this the increment is labelled immaterial even when it PASSes.
+    # 0.01 of R2 or AUC. Direction and materiality are different questions.
+    materiality: 0.01
+
+    # Feature GROUPS (as named in src/models/diagnostics.FEATURE_GROUPS)
+    # excluded from the implied-price model. The residual is meant to be what
+    # performance and characteristics imply the price should be: a monetary
+    # feature would make it circular, and a field recording whether
+    # Transfermarkt tracks a player is neither performance nor characteristic.
+    implied_price_excluded_groups:
+      - monetary
+      - transfermarkt_presence
+
+  # --- section 29: the historical backtest ---------------------------------
+  backtest:
+    # Slots a club fills per season. 20 is roughly a third of an MLS senior
+    # roster, which is the scale at which a recruitment shortlist is actually
+    # used. Alternatives are run in the robustness pass, not chosen from.
+    top_n: 20
+    alternative_top_n: [10, 40]
+
+    # THE BUDGET IS A COMPENSATION BUDGET, NOT A TRANSFER BUDGET.
+    # Acquisition costs for incoming players are not observable in this data
+    # (brief section 29 forbids an ROI claim without them), so the constraint a
+    # club actually faces here is the salary budget. Expressed as a multiple of
+    # the season's MEDIAN in-population guaranteed compensation, so it scales
+    # with league inflation instead of being a nominal figure that means
+    # something different in 2019 and 2023.
+    budget_median_multiple: 20.0
+
+    # Random-selection baseline: draws averaged, seeded from project.random_seed.
+    random_draws: 200
+
+    # Bootstrap resamples for the confidence intervals on backtest outcomes
+    # (brief section 34).
+    bootstrap_resamples: 1000
+
+  # --- section 30: the Opportunity Score -----------------------------------
+  opportunity_score:
+    # Default weights over the rank components. Equal-ish and deliberately
+    # blunt: with five scored folds there is not enough evidence to fit
+    # weights, and a fitted weight would be a fifth decimal place of overfit.
+    # The alternatives in `alternative_weightings` are compared empirically.
+    weights:
+      value_growth_rank: 0.30      # predicted market-value growth to T+2
+      sale_likelihood_rank: 0.20   # classifier RANK -- never its probability
+      undervaluation_rank: 0.30    # mv_residual, negated
+      acquisition_cost_rank: 0.10  # current compensation, inverted
+      certainty_rank: 0.10         # narrower conformal interval scores higher
+
+    alternative_weightings:
+      growth_only:            {value_growth_rank: 1.0}
+      residual_only:          {undervaluation_rank: 1.0}
+      cheap_and_young:        {acquisition_cost_rank: 0.5, value_growth_rank: 0.5}
+      equal:                  {value_growth_rank: 0.2, sale_likelihood_rank: 0.2,
+                               undervaluation_rank: 0.2, acquisition_cost_rank: 0.2,
+                               certainty_rank: 0.2}
+
+  # --- sections 34 and 48: robustness and stability -------------------------
+  robustness:
+    # Alternative breakout multiples, against targets.breakout_multiple = 2.0.
+    alternative_breakout_multiples: [1.5, 3.0]
+    # Alternative seeds for the stability check. Small: the point is whether a
+    # ranking moves under a seed change at all, not to estimate its variance.
+    alternative_seeds: [11, 12, 13]
+    # section 17.5 thresholds on mean top-N overlap across specifications.
+    overlap_unstable_below: 0.50
+    overlap_qualified_below: 0.75
+    # Subgroup axes for the section 48 stability report.
+    age_band_bounds: [23, 26, 29]
+    compensation_tier_bounds: [100000, 250000, 500000, 1000000]
+    market_value_tier_bounds_eur: [250000, 750000, 2000000]

@@ -1038,6 +1038,169 @@ structure that makes the panel a panel.
 
 ---
 
+## 17. Phase 6 gate conditions, pre-registered
+
+Recorded **before any Phase 6 code exists**, for the same reason §15 was: a
+criterion written after seeing the result is not a criterion, it is a
+description. All five are binding at the Phase 6 gate.
+
+The Phase 5 gate response required one of these explicitly — *"pre-register the
+consequence before running it… so the verdict can't be negotiated after seeing
+the result"* — and named §15 as the place. §15 is the Phase 5 block and is left
+exactly as it was written, so the Phase 6 conditions are recorded here instead,
+and §17.2 is the condition that response asked for.
+
+### 17.1 The undervaluation signal must add information beyond the price level
+
+The Phase 6 gate question is *"does the signal add information beyond 'pick
+cheap players'?"*, so the test is **nested**, not standalone. A residual that
+merely reproduces the price ranking has added nothing, and a residual scored on
+its own would not reveal that.
+
+**The signal.** An undervaluation residual is
+
+    residual = observed log price at the prediction date
+             − price implied by performance and characteristics
+
+where the implied price comes from a model fitted **on the training folds only**
+and using **no monetary feature and no Transfermarkt-presence feature** — the
+quantity is meant to be what a player's performance says he should cost, and a
+field recording whether Transfermarkt tracks him is neither performance nor
+characteristic. A *negative* residual is the undervaluation direction: paid or
+valued less than the performance implies.
+
+Two are built, one per price: `comp_residual` from guaranteed compensation and
+`mv_residual` from market value.
+
+**Why nested, precisely.** The residual is `price − f(performance)`. A model that
+already contains the price and then receives the residual is algebraically a
+model that has received `f(performance)`. So the increment is exactly the
+question the gate asks — *does what performance implies about the price add
+anything to the price itself* — and it also disposes of a confound that would
+otherwise sink the test: market-value growth is `MV(T+2) − MV(T)`, the residual
+contains `MV(T)`, and any noise in `MV(T)` produces mechanical mean reversion
+between them. That mechanism runs entirely through the price level, which the
+nested baseline already holds.
+
+**The outcomes**, each evaluated over the same rolling-origin folds Phase 5 used:
+
+| Outcome | Metric |
+| --- | --- |
+| Market-value growth to T+2 | R² |
+| Any fee-bearing sale by T+2 | AUC |
+| Breakout — market value doubled by T+2 | AUC |
+| Compensation growth to T+2 | R² |
+| Transfer fee given a sale | R², on the sold rows only |
+
+**The verdict, per signal × outcome**, fixed here:
+
+| Verdict | Condition |
+| --- | --- |
+| **PASS** | mean increment over the price-only model > 0 **and** positive in ≥ 4 of 5 folds |
+| **WEAK** | mean increment > 0, positive in fewer than 4 folds — reported as unstable, not as a signal |
+| **FAIL** | mean increment ≤ 0 |
+
+A PASS whose mean increment is below **0.01** of R²/AUC is additionally labelled
+**immaterial** and may not be described as a finding. Materiality and
+direction are different things and this project reports both.
+
+### 17.2 If the Track 1 residual carries no out-of-sample signal, Track 1 is a control, not a product
+
+This is the condition the Phase 5 gate response required, with its consequence
+fixed in advance.
+
+Phase 5 established that Track 1's R² of 0.715 is 94% one feature family on a
+mechanically persistent target, that its honest headline is the **+0.107 margin**
+over the naive baseline rather than the level, and that the residual — what is
+left after the price is removed — is a much smaller quantity than the R²
+suggests. Three pieces of converging evidence say the residual may carry
+nothing: salary's incremental R² over performance is only **0.087** on the
+market-value target, the compensation target is mechanically sticky, and 83
+linear features lost to one variable.
+
+**Two Track 1 signals are tested**, because "the Track 1 residual" has two fair
+readings and both are checked rather than the more convenient one:
+
+1. `comp_residual` — observed compensation minus performance-implied
+   compensation, as defined in §17.1.
+2. `comp_model_margin` — Track 1's own predicted log compensation at T+2 minus
+   the naive fitted baseline's prediction for the same row. This is literally
+   what the model adds over the price, per player.
+
+**The consequence.** If **neither** signal reaches PASS on **any** forward
+outcome in §17.1, then:
+
+- Track 1 is described as a **control** in `README.md`, `MODEL_CARD.md`,
+  `EXECUTIVE_SUMMARY.md` and this document — in the same non-softening language
+  the Track 2 framing gets, and in the same place the R² appears;
+- no Opportunity Score component may be derived from Track 1;
+- the Phase 6 review states it as a headline finding, not a caveat.
+
+If either reaches PASS, the increment is reported with its fold spread and the
+control framing is not used. There is no third outcome and no re-specification
+after the fact: the signals, the outcomes and the thresholds are the ones
+written above.
+
+### 17.3 The Opportunity Score is an ordering, not an expectation
+
+Brief §30 offers `P(breakout) × projected_future_value − estimated_acquisition_cost`
+and explicitly says not to adopt it automatically. Phase 5 makes the reason
+concrete rather than stylistic: the classifier's AUC of 0.775 is a usable
+ordering, and its Brier skill of **+0.041** raw (**+0.084** after isotonic
+recalibration, with a calibration gap still at 0.159) means the numbers attached
+to that ordering are not probabilities. Multiplying an uncalibrated probability
+by a projected value produces a figure in dollars that no dollar backs.
+
+So, binding:
+
+- **The score is built on within-season ranks**, and the classifier enters it
+  only as a rank. No published component multiplies a probability by a value.
+- **The score is not denominated in currency** and is not called expected
+  surplus. Where a currency figure appears anywhere in Phase 6 it is labelled
+  **simulated value creation**, per brief §29.
+- **Every component carries a provenance label** — observed / estimated /
+  predicted / simulated / assumed — wherever the score is displayed, per §30.
+- **Alternative formulations are fitted and compared**, not asserted, including
+  the brief's own formula, so the reason for rejecting it is a measurement.
+- **No recommendation is published without its interval.** Phase 5's 90%
+  interval spans a factor of 4.6 — $235k to $1.1m on a $500k player — which is
+  calibrated and nearly unusable for a recruitment decision. That is a finding
+  and is reported as one wherever the score is shown, not a footnote.
+
+### 17.4 No era comparison without composition matching
+
+Phase 5 §4.5 found that Transfermarkt's labelled population changed *character*,
+not merely size: the compensation SMD between labelled and unlabelled players
+runs **+0.379 in 2015 to −0.055 in 2023** — it flips sign — while the age and
+minutes gaps widen. Coverage-matched thinning fixes a size difference and cannot
+fix this.
+
+So any Phase 6 statement of the form "this would have worked in 2017" is either
+run on a composition-matched population or is not made. A backtest season's
+label coverage and the labelled share **of each selected portfolio** are
+reported in the same table as its outcomes, because a strategy that happens to
+select well-tracked players is measured on a different population from one that
+does not, and the difference would otherwise read as skill.
+
+### 17.5 Ranking stability is reported, and an unstable ranking is described as unstable
+
+Brief §48: *"A model that produces completely different rankings under minor
+specification changes should not be presented as highly reliable."*
+
+Top-N overlap is measured across the specification changes §34 asks for —
+alternative score weights, alternative breakout thresholds, alternative N,
+alternative random seeds, and the residual-only and growth-only scores. The
+threshold is fixed here: **mean top-20 overlap below 0.50** means the ranking is
+described as specification-sensitive wherever it is published, and the
+individual names are not presented as recommendations. Between 0.50 and 0.75 it
+is reported with the overlap figure attached.
+
+Stability is also reported *across* seasons, positions, age bands, compensation
+tiers and market-value tiers (§48), as subgroup metrics rather than a single
+pooled number.
+
+---
+
 ## Reproduction
 
 ```
