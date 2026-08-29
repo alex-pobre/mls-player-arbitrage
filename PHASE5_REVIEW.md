@@ -47,8 +47,8 @@ detail is below.
 | `src/models/uncertainty.py` | **New.** Conformal widths, coverage, Brier decomposition |
 | `src/models/diagnostics.py` | **New.** §19, §33, position comparison |
 | `src/models/report.py` | **New.** `reports/model_performance.md` |
-| `src/utils/jsonio.py` | **New.** The encoder fix — see §5.6 |
-| `tests/test_models.py` | **New.** 33 tests |
+| `src/utils/jsonio.py` | **New.** The encoder fix — see §5.1 |
+| `tests/test_models.py` | **New.** 32 tests |
 | `src/features/build_model_frame.py` | Collinearity scan widened to carried columns |
 | `tests/test_model_frame.py` | Duplicate rules split in two |
 | 15 modules across `src/` | Migrated off `json.dumps(default=str)` |
@@ -73,7 +73,7 @@ is visible and a wrong fold is not:
   fixture where the two medians differ.
 - **A one-hot level present in test but not train does not misalign the
   columns.**
-- **`np.False_` survives a JSON round trip as `False`** — see §5.6.
+- **`np.False_` survives a JSON round trip as `False`** — see §5.1.
 
 ASA-only tier re-verified end to end: Track 1 delivers a complete result
 (LightGBM 0.696, beats the bar 5/5 at +0.088, intervals calibrated), and the
