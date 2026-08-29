@@ -72,7 +72,9 @@ EXCLUDED_FROM_DESIGN: dict[str, str] = {
                               "whole ASA history, including seasons after T. "
                               "`general_position` is the season-T value and is "
                               "used instead.",
-    "primary_general_position": "As above.",
+    "primary_general_position": "Career-level summary over the whole ASA history, "
+                                "including seasons after T. Superseded by `general_position`, "
+                                "which is the season-T value and is strictly better information.",
     "season": "Fold key. A model given the season number will extrapolate a "
               "time trend it cannot validate.",
     "first_observed_mls_season": "A season number in disguise, and correlated "

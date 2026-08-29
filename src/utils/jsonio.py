@@ -48,7 +48,10 @@ def to_builtin(value: Any) -> Any:
         f = float(value)
         return f if np.isfinite(f) else None
     if isinstance(value, np.ndarray):
-        return [to_builtin(v) for v in value.tolist()]
+        # `.tolist()` already produces Python scalars, so the elements go back
+        # through `sanitise` (which handles builtins) rather than through
+        # `to_builtin` (which rejects them).
+        return value.tolist()
     if isinstance(value, (dt.date, dt.datetime, pd.Timestamp)):
         return value.isoformat()
     if isinstance(value, pd.Timedelta):
@@ -64,10 +67,37 @@ def to_builtin(value: Any) -> Any:
     )
 
 
+def sanitise(obj: Any) -> Any:
+    """Walk a structure and convert every scalar before the encoder sees it.
+
+    ``default=`` alone is not enough, and the reason is a detail worth stating:
+    ``numpy.float64`` **is** a subclass of ``float``, so the encoder handles it
+    natively and ``default`` is never called for it. A NaN therefore slips
+    straight through to ``allow_nan``, and a ``numpy.bool_`` — which is *not* a
+    subclass of ``bool`` — takes the other path into ``default``. Two numpy
+    scalars, two different code paths, one of them silent.
+
+    So the conversion happens up front, on the whole structure, rather than
+    being left to a hook that only fires for some of it.
+    """
+    if isinstance(obj, dict):
+        return {str(k): sanitise(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [sanitise(v) for v in obj]
+    if isinstance(obj, float):          # covers numpy.float64
+        return obj if np.isfinite(obj) else None
+    if isinstance(obj, (str, bool, int)) or obj is None:
+        return obj
+    try:
+        return sanitise(to_builtin(obj))
+    except TypeError:
+        raise
+
+
 def dumps(obj: Any, **kwargs) -> str:
     kwargs.setdefault("indent", 2)
     kwargs.setdefault("allow_nan", False)
-    return json.dumps(obj, default=to_builtin, **kwargs)
+    return json.dumps(sanitise(obj), **kwargs)
 
 
 def write(obj: Any, path: str | Path, **kwargs) -> Path:
