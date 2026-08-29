@@ -1919,6 +1919,95 @@ them.
 
 ---
 
+## 23. Phase 7 gate conditions, pre-registered
+
+Recorded before any product code exists. §17 and §19 stand; these govern the
+product layer only.
+
+The Phase 6c gate response set the frame these conditions serve: **the dashboard
+is the most visible and least load-bearing part of this project, and it is where
+overclaiming will creep back in.** A polished ranking table implies a confidence
+this analysis does not support, and the interface has to carry the same caveats
+the documents do. Every condition below exists to make that structural rather
+than a matter of remembering.
+
+### 23.1 Three numbers appear on the Opportunity Board itself
+
+Not on a methodology tab, not behind a tooltip, not one click away. **On the
+page a user reads a ranking from**, visible without navigating anywhere:
+
+1. **The detection floor.** *An edge smaller than 0.54 log points of
+   market-value growth — 72% of end-of-window value — would not have been
+   distinguishable from zero at 80% power; the observed edge over picking the
+   cheapest players is +0.04.*
+2. **The interval width.** A calibrated 90% prediction interval spans a factor
+   of **4.6** on compensation and **8.7** on market value.
+3. **The weighting sensitivity.** Top-20 overlap is **0.96** under input noise
+   and **0.38** under a change of component weights — robust to the data,
+   fragile to analyst choices.
+
+A test asserts all three are present in the rendered board. If a future edit
+moves them to a methodology page, the build fails.
+
+### 23.2 The ranking is shown alongside its own instability
+
+§17.5 requires the overlap figure to travel with the ranking. Phase 7 goes
+further because the figure alone understates it: the board **shows how the top
+N changes under the alternative weightings** — which players enter, which leave —
+rather than reporting a coefficient and asking the reader to imagine it. A
+sporting director looking at twenty names is entitled to see how many of them
+are an artefact of one weighting choice.
+
+### 23.3 No player-level number is displayed without its uncertainty
+
+Every projected value carries its interval. Every sale likelihood is a **rank or
+a decile, never a percentage**, per §17.3. A row the model cannot score is shown
+as unscoreable rather than omitted, because omission is a selection the reader
+cannot see.
+
+### 23.4 The scouting layer states what the model does not know
+
+Brief §37 requires a data-limitations section per player. Each report names, for
+that specific player: whether he is in his first MLS season (in which case the
+change-based signals are undefined for him and the §21.3 caveat applies), whether
+he has a market-value observation at all, and how wide his own interval is.
+Generic limitations belong in the methodology; this section is about him.
+
+### 23.5 Comparables are built point-in-time or not at all
+
+Brief §36 warns against leakage in historical comparisons. A comparable is drawn
+using only information available at **the historical player's own prediction
+date**, and the subsequent trajectory shown is what happened after it. A
+similarity computed on a career aggregate would be a comparison to a player whose
+future is already in the features.
+
+### 23.6 The mock professional review may fail
+
+Brief §51: *"if any reviewer identifies a major weakness, DO NOT declare the
+project complete."* `FINAL_REVIEW.md` is written to be capable of concluding
+that. Where a reviewer's objection cannot be fixed within Phase 7 — because it
+needs data the project does not have — the objection is recorded as standing
+rather than answered, and the project is declared complete *with that objection
+outstanding* rather than complete without qualification.
+
+### 23.7 The honest headline, fixed in advance
+
+The Phase 6c gate response fixed the framing and it is recorded here so the
+product layer cannot drift from it:
+
+> The result is not that the signal is weak. It is that the project built an
+> apparatus capable of establishing what it could and could not have detected,
+> and reported that its own evaluation lacks power for the effect size that
+> matters.
+
+Every user-facing surface — README, EXECUTIVE_SUMMARY, the dashboard's overview
+page, `FINAL_REVIEW.md` — states the result at that level of precision. "No
+undervaluation signal was found" is a **forbidden phrasing** in this project, and
+so is any phrasing that implies the negative result is a property of the market
+rather than of the design's resolving power.
+
+---
+
 ## Reproduction
 
 ```

@@ -644,3 +644,38 @@ evaluation:
       # have enough training rows for a median to mean anything.
       age_band_bounds: [23, 26, 29]
       min_cohort_rows: 30
+
+  # --- PHASE 7: the product layer ------------------------------------------
+  #
+  # METHODOLOGY section 23. The three numbers below are the ones that must appear
+  # on the Opportunity Board itself, not on a methodology tab -- they live in
+  # config so the dashboard reads them from the same place the documents cite,
+  # and so a stale figure is a visible diff rather than a copied constant.
+  product:
+    shortlist_size: 20
+    comparables_per_player: 5
+
+    # Sourced from reports/detection_floor.json, reports/model_results.json and
+    # reports/robustness.json. Asserted equal to those files by a test, so they
+    # cannot drift.
+    disclosures:
+      detection_floor_log_points: 0.54
+      detection_floor_pct_end_value: 72
+      observed_edge_vs_cheapest: 0.04
+      interval_multiple_comp_90: 4.6
+      interval_multiple_mv_90: 8.7
+      overlap_input_noise: 0.96
+      overlap_weighting: 0.38
+
+    # Similarity for the comparable-player system (brief section 36). Standardised
+    # within the historical player's own season, so a comparison is never made
+    # across eras on raw units.
+    comparable_features:
+      - age_at_league_year_end
+      - minutes_share_of_available
+      - ga_total_p90
+      - xgoals_plus_xassists_p90
+      - guaranteed_compensation
+    # A comparable must share the position. Style is not observable here and a
+    # cross-position "comparable" would be a similarity score with no meaning.
+    comparable_requires_same_position: true
