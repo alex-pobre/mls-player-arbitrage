@@ -943,12 +943,17 @@ class TestDetectionFloorResults:
         assert "log points" in sentence
 
     def test_the_sentence_appears_beside_the_negative_finding(self) -> None:
-        """§6c requires it adjacent to the finding, not in an appendix."""
+        """§6c requires it adjacent to the finding, not in an appendix.
+
+        Whitespace is collapsed before matching. These documents are hard-wrapped
+        at 79 columns, so a phrase spanning a line break is a formatting detail,
+        and a test that fails on one reports a missing caveat that is present.
+        """
         for name in ("EXECUTIVE_SUMMARY.md", "MODEL_CARD.md"):
-            text = (ROOT / name).read_text(encoding="utf-8")
+            text = " ".join((ROOT / name).read_text(encoding="utf-8").split())
             assert "0.54 log points" in text, name
-            assert "cannot rule out a useful one" in text or \
-                   "cannot tell you whether it has a useful one" in text, name
+            assert ("cannot rule out a useful one" in text
+                    or "cannot tell you whether it has a useful one" in text), name
 
 
 class TestCoverageGap:

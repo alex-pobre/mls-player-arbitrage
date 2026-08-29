@@ -4,8 +4,8 @@
 to find out.**
 
 Brief §37 ends with the sentence this framework exists to enforce: *the model
-recommends players for investigation; it does not replace scouting.* Everything
-below is arranged so the boundary between those two is visible on every page.
+recommends players for investigation, it does not replace scouting.* Everything
+below is arranged so that boundary stays visible.
 
 ---
 
@@ -20,10 +20,10 @@ Everything in the report comes from three sources and nothing else:
 | Transfermarkt CC0 redistribution | Market valuations and transfer records | Dated observations, **59–80% coverage** |
 
 Every feature is filtered to what was knowable at **1 February of the year after
-the season** — the prediction date, validated against the MLSPA release calendar,
-the Transfermarkt valuation calendar and the MLS transfer window. A feature that
-could not have been known then is not in the model, and `LEAKAGE_AUDIT.md`
-records the boundary column by column.
+the season**. That prediction date was validated against three calendars: the
+MLSPA release schedule, the Transfermarkt valuation batches, and the MLS transfer
+window. A feature that could not have been known then is not in the model.
+`LEAKAGE_AUDIT.md` records the boundary column by column.
 
 ## What the model cannot see, ever
 
@@ -83,14 +83,14 @@ severe enough that one column's share is not separable from its neighbours'.
 
 ### SCOUTING QUESTIONS
 
-**This is the section that does the most work.** Each question is something the
-model demonstrably cannot resolve and a scout demonstrably can, generated from
-that player's own gaps rather than from a template.
+**This section does the most work.** Each question is something the model cannot
+resolve and a scout can, generated from that player's own gaps rather than from a
+template.
 
-They will always include contract situation and the reason behind his minutes
-profile. They will additionally include his pre-MLS record if this is his first
-season here, a rotation-or-injury question if he played under half the available
-minutes, and a coverage question if no external valuation exists for him.
+Contract situation and the reason behind his minutes profile appear every time.
+The rest depend on him: his pre-MLS record if this is his first season here, a
+rotation-or-injury question if he played under half the available minutes, a
+coverage question if no external valuation exists for him.
 
 ### DATA LIMITATIONS
 
@@ -105,8 +105,8 @@ detection floor behind the whole ranking.
 
 **1. The shortlist beats random and has not been shown to beat cheap.** An edge
 smaller than 0.54 log points of market-value growth would not have been
-detectable at this sample size, and the observed edge over a cheapest-players
-rule is +0.04. Use the board to *generate* candidates, not to justify one.
+detectable at this sample size. The observed edge over a cheapest-players rule is
++0.041. Use the board to generate candidates, not to justify one.
 
 **2. The players the board cannot rank are the cheaper ones.** 110 of 559 in the
 most recent season have no external valuation, so three of the score's five
@@ -125,10 +125,10 @@ this system is blind to all of them.
 Not "the model was right about his value." The intervals are too wide for that
 to be a meaningful test on one player.
 
-A good outcome is: **a scout spent a week on a player he would not otherwise
-have looked at, and came back with an opinion the model could not have formed.**
-The system's job is to choose whose week that is, and to be honest about how much
-better than a coin flip that choice is.
+A good outcome: **a scout spent a week on a player he would not otherwise have
+looked at, and came back with an opinion the model could not have formed.** The
+system's job is choosing whose week that is, and being honest about how much
+better than a coin flip the choice was.
 
 ---
 

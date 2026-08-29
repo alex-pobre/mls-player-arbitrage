@@ -11,48 +11,48 @@ in order, and each answer states what the evidence behind it is worth.
 ## 0. Read this first
 
 **This system's edge over a naive budget rule is not measurable at this sample
-size.** Over five seasons and twenty-player shortlists, an edge smaller than
-**0.54 log points** of market-value growth — a 72% difference in end-of-window
-value — would not have been distinguishable from zero at 80% power. The observed
-edge over simply picking the cheapest available players is **+0.04**.
+size.** Over five seasons of twenty-player shortlists, an edge smaller than
+**0.54 log points** of market-value growth would not have been distinguishable
+from zero at 80% power. That is a 72% difference in end-of-window value. The
+observed edge over picking the cheapest available players is **+0.041**.
 
-It *does* beat random selection decisively (+0.917 against −0.098, *p* = 0.001).
+It does beat random selection decisively: +0.917 against −0.098, at *p* = 0.001.
 
-So the correct use is: **as a structured way to generate a shortlist for human
-scouting, and as a corrective against expensive mistakes.** Not as evidence that
-the shortlist is better than a cheap-players heuristic, because that has not been
-shown and this design could not have shown it.
+Use it to generate a shortlist for human scouting, and as a corrective against
+expensive mistakes. Do not use it as evidence that the shortlist beats a
+cheap-players heuristic. That has not been shown, and this design could not have
+shown it.
 
 ---
 
 ## 1. Who should we scout?
 
-**Use the Opportunity Board, and read its three disclosures first.**
+**Use the Opportunity Board, and read its four disclosures first.**
 
 The board ranks the season's eligible players on a weighted mean of within-season
 ranks: predicted market-value growth, sale-likelihood rank, undervaluation
 against performance-implied value, acquisition cost, and interval narrowness.
 
-**Two things constrain who can appear on it at all.**
+Two things constrain who can appear on it at all.
 
-- **110 of 559 players in the most recent season cannot be ranked**, because
-  three of the five components need an external market valuation they do not
-  have. They are absent by data availability, not by assessment — and they are
-  systematically *cheaper* than the players who can be ranked, which is the
-  direction that matters for a search for undervalued players.
-- **Goalkeepers are out of scope entirely.** The outfield feature set is null
-  for them and a keeper scored on it would be a number with no meaning.
+**110 of 559 players in the most recent season cannot be ranked.** Three of the
+five components need an external market valuation they do not have. They are
+absent by data availability rather than by assessment, and they are cheaper than
+the players who can be ranked, which is the worst possible direction for a blind
+spot in a search for undervalued players.
 
-**And the order itself is fragile in a specific way.** Top-20 overlap is **0.96**
-under input noise and **0.38** under a change of component weights. The ranking
-is *robust to the data and fragile to analyst choices*. Under an equal weighting
-seven of the twenty names change; under the ASA-only formulation nineteen do.
+**Goalkeepers are out of scope.** The outfield feature set is null for them, and
+a keeper scored on it would be a number with no meaning.
 
-**What follows for a decision:** treat the board as *a set of about twenty
-candidates worth a look*, not as an ordering from best to twentieth-best. The
-difference between rank 3 and rank 14 is inside the weighting sensitivity. The
-difference between being on the board and being in the bottom quartile of the
-population is not.
+The order itself is fragile in a specific way. Change the component weights and
+7 of the 20 names change. Use the ASA-only formulation and 19 of 20 change.
+Top-20 overlap is 0.96 under input noise against 0.38 under a change of weights,
+so the ranking is steady under the data and fragile under analyst choices.
+
+What follows for a decision: treat the board as about twenty candidates worth a
+look, not as an ordering from best to twentieth-best. The difference between rank
+3 and rank 14 sits inside the weighting sensitivity. The difference between being
+on the board and being in the bottom quartile does not.
 
 ---
 
@@ -60,15 +60,14 @@ population is not.
 
 **Use the player profile's explanation, and read it as an association.**
 
-Contributions come from the model's own arithmetic — exact TreeSHAP, summing to
-the prediction — and are grouped by **feature family** rather than by individual
-column. That grouping is not simplification: §19 measured variance inflation
-severe enough that one column's share of a prediction is not separable from its
-neighbours'.
+Contributions come from the model's own arithmetic, exact TreeSHAP, summing to
+the prediction. They are grouped by **feature family** rather than by column, and
+that is not simplification. §19 measured variance inflation severe enough that
+one column's share of a prediction is not separable from its neighbours'.
 
-Every statement is phrased *"the model associates X with a higher predicted
-value for him."* It is never *"X makes him more valuable."* The model has no
-access to causation and neither does this document.
+Every statement reads *"the model associates X with a higher predicted value for
+him."* Never *"X makes him more valuable."* The model has no access to causation
+and neither does this document.
 
 ---
 
@@ -118,12 +117,12 @@ test.**
 **More than the point estimate suggests, and the interval is the honest form.**
 
 A calibrated 90% interval spans a factor of **4.6** on compensation and **8.7**
-on market value. On a €500k player the compensation interval is roughly
-€235k–€1.1m. The intervals are calibrated — measured empirically at 89.7%
-against a nominal 90% — and they are nearly unusable for a single decision.
+on market value. On a €500k player that is roughly €235k to €1.1m. Empirical
+coverage is 89.7% against a nominal 90%, so the interval is honest. It is also
+nearly unusable for a single decision.
 
-Both facts are true simultaneously, and a system that quoted the point estimate
-alone would misrepresent this model by a factor of four.
+Both of those are true at once. A system that quoted the point estimate alone
+would misrepresent this model by a factor of four.
 
 **The sale likelihood is a decile, never a percentage.** The classifier orders
 well (AUC 0.775) and its probabilities are not probabilities (Brier skill
@@ -150,15 +149,13 @@ coverage gap, not an absence of movement — and it is counted rather than hidde
 **This is the question the project was built to answer and the one it answers
 least well.**
 
-The honest position: compensation enters the Opportunity Score as one of five
-components, and the score's largest component correlates **0.64** with simply
-ranking on cost. So a substantial part of what the board is doing is finding
-cheap players — and the whole project cannot demonstrate that its ordering beats
-doing exactly that deliberately.
+Compensation enters the Opportunity Score as one of five components, and the
+score's largest component correlates **0.64** with ranking on cost alone. So a
+substantial part of what the board does is find cheap players, and the project
+cannot demonstrate that its ordering beats doing that deliberately.
 
-What *is* established is the negative form: **paying more does not buy
-appreciation.** Ranking on current market value is the worst strategy tested.
-Whatever else a club does, that is worth knowing.
+The negative form is established. **Paying more does not buy appreciation.**
+Ranking on current market value is the worst strategy tested, by a distance.
 
 ---
 

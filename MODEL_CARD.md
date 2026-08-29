@@ -161,26 +161,35 @@ errors within a player and makes each fold's standard error optimistic.
 ## Intended use, restated after the backtest
 
 **Use it to order a shortlist for human scouting.** In a twenty-player backtest
-across 2019–2023 the model's ordering delivered a median log market-value growth
-of +0.917 against +0.876 for picking the cheapest available players and −0.098
-for picking at random. The margin over random is large and the margin over cheap
-is inside the bootstrap interval, so the defensible claim is that the model is a
-better starting point than chance and not that it beats a naive budget rule.
+across 2019–2023 the ordering delivered a median log market-value growth of
++0.917, against +0.876 for picking the cheapest available players and −0.098 for
+picking at random. The margin over random is large. The margin over cheap sits
+inside the bootstrap interval. So the defensible claim is that the model is a
+better starting point than chance, and not that it beats a naive budget rule.
 
 **Know what this evaluation could have seen.** Given five seasons, twenty-player
 portfolios and the observed season-to-season variance, **an edge smaller than
-0.54 log points of market-value growth — a 72% difference in end-of-window value
-— would not have been distinguishable from zero** at 80% power (two-sided
-α = 0.05, paired across seasons; the floor's own 95% interval is 0.32 to 1.55).
-The observed edge over the cheapest-players rule is +0.04, thirteen times below
+0.54 log points of market-value growth would not have been distinguishable from
+zero** at 80% power. That is a 72% difference in end-of-window value. Two-sided
+α = 0.05, paired across seasons, and the floor's own 95% interval runs 0.32 to
+1.55.
+
+The observed edge over the cheapest-players rule is +0.041, thirteen times below
 that floor. **This model card can tell you the model does not have a large edge
-over a naive budget rule. It cannot tell you whether it has a useful one**, and
-no user of this model should read the backtest as though it could.
+over a naive budget rule. It cannot tell you whether it has a useful one.** No
+user should read the backtest as though it could.
 
 **Do not apply the change-based signals to a player in his first MLS season.**
-They are undefined there — 22% of the population — and that group appreciates and
-breaks out at roughly twice the rate of the rest. Any null result for those
-signals describes the other population.
+They are undefined there. That is 22% of the population, and it is the part that
+appreciates while the rest declines and breaks out at roughly twice the rate. Any
+null result for those signals describes the other population.
+
+**Do not treat the board as covering the market.** In the most recent season it
+ranks 449 of 559 players. The other 110 have no external valuation, three of the
+five score components need one, and their mean compensation is $532k against
+$808k for the players it can rank. The tool is blind to a fifth of the market,
+skewed toward the cheap end. That is §10.3's survivorship problem reaching the
+product.
 
 **Do not use the sale probability as a probability.** Rank only.
 
@@ -215,9 +224,9 @@ entity resolution, with non-random missingness. Rolling-origin validation over
 three cohorts yields one or two honest test folds: enough to report an
 out-of-sample number, not enough to claim a stable one.
 
-**Track 2 is closer to a well-instrumented case study than to a robustly
+**Track 2 is closer to a well-instrumented case study than to a fully
 validated model.** That characterisation is deliberate and is not softened
-elsewhere in this project's documentation. Track 1 (compensation progression),
+anywhere else in this project's documentation. Track 1 (compensation progression),
 with 8–9 cohorts at near-complete coverage, carries the statistical weight.
 
 ### 2. Salary and market value are not independent

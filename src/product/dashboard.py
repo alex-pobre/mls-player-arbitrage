@@ -375,7 +375,7 @@ def build(cfg: Config, panel: pd.DataFrame, reports: dict,
     performance-ranked baseline is negative; ranking on current market value
     returns {_fmt(growth('highest_current_market_value'), 3)} with 76% of the
     portfolio falling. This effect is far above the detection floor and is the
-    most robust finding here.</li>
+    finding here that survives the most scrutiny.</li>
     <li><strong>Salary carries information a third-party valuation does not.</strong>
     The compensation residual predicts forward outcomes; the market-value
     residual fails on every one.</li>
@@ -446,39 +446,41 @@ from last season would be showing a future that had not happened yet.</p>
 <h2>Methodology</h2>
 <div class="card">
 <h3>Data</h3>
-<p>American Soccer Analysis for performance and MLSPA compensation, 2013–2026,
-near-complete. Transfermarkt's CC0 redistribution for market values and
-transfers, as an <em>optional overlay</em> behind a configuration flag — the
-pipeline runs end to end and produces a complete deliverable without it, which is
-verified rather than asserted. That fallback tier's ranking is close to worthless
-(+0.104 against +0.876 for picking cheap players), and knowing that is worth more
-than knowing it runs.</p>
+<p>American Soccer Analysis supplies performance and MLSPA compensation for
+2013–2026, near-complete. Transfermarkt's CC0 redistribution supplies market
+values and transfers as an <em>optional overlay</em> behind a configuration flag.
+The pipeline runs end to end and produces a complete deliverable without it,
+which is verified rather than asserted.</p>
+<p>That fallback tier's ranking is close to worthless: +0.104 median log growth
+against +0.876 for picking cheap players. Knowing what it is worth is more useful
+than knowing that it runs.</p>
 
 <h3>Targets and validation</h3>
-<p>Two tracks: compensation at T+2, and market value at T+2 with a fee-bearing
-sale as a companion classifier. Prediction date is 1 February of year T+1,
-validated against three independent calendars. Expanding-window rolling origin,
-five scored folds. Every gate condition was written and committed <em>before</em>
-the phase it governs ran.</p>
+<p>Two tracks. Compensation at T+2, and market value at T+2 with a fee-bearing
+sale as a companion classifier. The prediction date is 1 February of year T+1,
+validated against three independent calendars. Validation is expanding-window
+rolling origin over five scored folds, and every gate condition was written and
+committed <em>before</em> the phase it governs ran.</p>
 
 <h3>Uncertainty</h3>
-<p>Split conformal, calibrated on a held-out training season per fold. Coverage is
-measured rather than claimed. The sale classifier's probabilities are
-<strong>not calibrated</strong> (Brier skill +0.041) and appear here only as a
+<p>Split conformal, calibrated on a held-out training season within each fold.
+Coverage is measured rather than claimed. The sale classifier's probabilities are
+<strong>not calibrated</strong>, Brier skill +0.041, so they appear here only as a
 decile.</p>
 
 <h3>Limitations that constrain every number on this dashboard</h3>
 <ul>
-  <li>The detection floor: {d['detection_floor_log_points']} log points, against
-  an observed edge of +{d['observed_edge_vs_cheapest']} over a cheap-players rule.</li>
-  <li>Market-value coverage is 59–80% and the uncovered players are systematically
-  cheaper, so the full score is computable for a non-random majority.</li>
-  <li>Change-based signals are undefined for 22% of players — those in their
-  first MLS season.</li>
-  <li>No contract, injury, or roster-designation data exists in this project.
-  A salary anomaly may be a contract year and a minutes drop may be a hamstring.</li>
-  <li>Acquisition cost is not observed, so no figure here is a return on
-  investment and currency figures are labelled simulated value creation.</li>
+  <li>The detection floor is {d['detection_floor_log_points']} log points,
+  against an observed edge of +{d['observed_edge_vs_cheapest']} over a
+  cheap-players rule. Nothing on this dashboard resolves that comparison.</li>
+  <li>Market-value coverage runs 59–80% and the uncovered players are cheaper, so
+  the full score is computable for a non-random majority of the league.</li>
+  <li>Change-based signals are undefined for the 22% of players in their first
+  MLS season, which is the part of the population that appreciates most.</li>
+  <li>No contract, injury or roster-designation data exists in this project. A
+  salary anomaly may be a contract year and a minutes drop may be a hamstring.</li>
+  <li>Acquisition cost is not observed. No figure here is a return on investment,
+  and currency figures are labelled simulated value creation.</li>
 </ul>
 <p class="muted">Full detail in METHODOLOGY.md §1–23, LEAKAGE_AUDIT.md and
 MODEL_CARD.md.</p>

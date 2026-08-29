@@ -8,26 +8,29 @@
 
 ---
 
-## 0. The result in one paragraph
+## 0. The result
 
-This project set out to find undervalued MLS players. **Its most defensible
-output is a measurement of what it could and could not have found.** The
-apparatus is sound — point-in-time panel, audited leakage boundary,
-rolling-origin validation, gate conditions pre-registered before each phase,
-calibrated intervals, a backtest against every naive alternative the brief
-names — and against random selection the model's shortlist wins decisively
-(**+0.917** median log market-value growth against **−0.098**, *p* = 0.001).
-Against the alternative that matters, picking the cheapest available players, it
-returns **+0.917 to +0.876** — and a power calculation shows that comparison
-could never have settled the question. **An edge smaller than 0.54 log points, a
-72% difference in end-of-window value, would not have been distinguishable from
-zero at 80% power; the observed edge is thirteen times below that floor.**
+This project set out to find undervalued MLS players. What it can defend is a
+measurement of what it could and could not have found.
+
+The apparatus is sound. Point-in-time panel, audited leakage boundary,
+rolling-origin validation, gate conditions written before each phase ran,
+calibrated intervals, and a backtest against every naive alternative the brief
+names. Against random selection the shortlist wins decisively: **+0.917** median
+log market-value growth against **−0.098**, at *p* = 0.001.
+
+Against the alternative that matters it returns **+0.917 to +0.876**, and a power
+calculation shows that comparison could never have settled anything. **An edge
+smaller than 0.54 log points, a 72% difference in end-of-window value, would not
+have been distinguishable from zero at 80% power.** The observed edge is thirteen
+times below that floor.
 
 So the conclusion is not that no undervaluation signal exists. It is that **this
 design could not have detected one of useful size, while having ample power for a
-large one** — it bounds the effect from above and not from below. That is a
-weaker claim than the project set out to make, it is the true one, and every
-section below is written to it.
+large one.** It bounds the effect from above and says nothing about the floor.
+
+That is a weaker claim than the project set out to make. It is the true one, and
+every section below is written to it.
 
 ---
 
@@ -55,7 +58,7 @@ on, with the reasoning, the uncertainty and the blind spots attached.
 **The single most consequential design decision** is that these are two tiers,
 not one dataset. The market-value overlay is isolated behind a configuration
 flag, and the pipeline runs end-to-end and produces a complete deliverable with
-it disabled — verified, not asserted. That is a licensing hedge, a robustness
+it disabled, verified rather than asserted. That is a licensing hedge, a
 property, and a discipline: it forces the undervaluation work to stand on
 observable performance and compensation rather than leaning on a market value it
 is trying to beat.
@@ -175,31 +178,38 @@ numbers are the finding.
 
 ## 7. Key findings
 
-**The one-line summary, stated rather than left to be inferred from a table: this
-is a well-built system that beats chance comfortably and has not yet been shown
-to beat a simple rule.** Against random selection the model's twenty-player
-shortlist is worth +0.917 median log market-value growth to −0.098. Against
-simply picking the cheapest available players it is worth +0.917 to +0.876, with
-overlapping bootstrap intervals and outcome coverage of 99% against 63% — the two
-are not even measured on the same population. Everything below should be read
-against that sentence.
+**The one-line summary, stated rather than left to a reader to infer: this is a
+well-built system that beats chance comfortably and has not been shown to beat a
+simple rule.** Against random selection the twenty-player shortlist is worth
++0.917 median log market-value growth to −0.098. Against picking the cheapest
+available players it is worth +0.917 to +0.876, with overlapping bootstrap
+intervals.
+
+The two are not even measured on the same population. Outcome coverage is 99% for
+the model's picks and 63% for the cheap rule's, and §10.3 established that
+missingness here correlates with exit from the league. So the cheap portfolio's
+missing 37% is unlikely to be missing at random, and in a direction that matters.
+Whether that understates or overstates the gap between the two strategies cannot
+be determined from this data. Everything below should be read against that.
 
 **How small an edge this design could have seen.** Given five seasons,
 twenty-player portfolios and the observed season-to-season variance, **an edge
-smaller than 0.54 log points of market-value growth — a 72% difference in
-end-of-window value — would not have been distinguishable from zero** at 80%
-power (two-sided α = 0.05, paired across seasons; the floor's own 95% interval
-is 0.32 to 1.55, because its standard deviation is estimated on four degrees of
-freedom).
+smaller than 0.54 log points of market-value growth would not have been
+distinguishable from zero** at 80% power. That is a 72% difference in
+end-of-window value. Two-sided α = 0.05, paired across seasons. The floor's own
+95% interval runs 0.32 to 1.55, because its standard deviation rests on four
+degrees of freedom.
 
-The observed edge over picking the cheapest players is **+0.04**, so the
-detection floor is **thirteen times** the effect in question. **This evaluation
-can rule out a large edge and cannot rule out a useful one.** The negative
-finding above should therefore be read as *no large effect was detectable*, not
-as *no effect exists* — and that is a limitation of the evaluation design, not a
-property of the signal. The design is not powerless: it separates the model from
-random selection at p = 0.001. It has power for large effects and none for the
-one actually at issue.
+The observed edge over the cheapest-players rule is **+0.041**. The floor is
+**thirteen times** that. **This evaluation can rule out a large edge and cannot
+rule out a useful one**, so the negative finding above means *no large effect was
+detectable*, not *no effect exists*. The distinction is a property of the
+evaluation design rather than of the signal.
+
+The design is not powerless. It separates the model from random selection at
+p = 0.001 and separates the ageing-curve ordering from the cheap rule at
+p = 0.001 in the other direction. It has power for large effects and none for the
+one at issue.
 
 
 **1. Ranking on current performance destroys value.** Every performance-ranked
@@ -207,7 +217,7 @@ baseline in the backtest is negative — highest on-ball value added −0.166,
 highest goals per 90 −0.300 — and ranking on current market value is **−0.533**
 with 76% of the portfolio falling over two years. The best current performers are
 older and already priced. This is the arbitrage premise stated as its
-contrapositive, and it is the most robust finding in the project.
+contrapositive, and it is the finding here that survives the most scrutiny.
 
 **2. Age and performance predict future market value about as well as today's
 price does.** A small ridge with no monetary feature scores 0.364 on
@@ -274,17 +284,17 @@ component correlates 0.64 with simply picking cheap players, and it can only
 score 59–80% of the population, the unscoreable being systematically cheaper.
 
 **A fifth of the population cannot be ranked at all, and it is the cheaper
-fifth.** In the most recent season the Opportunity Board covers 449 of 559
-players. The other 110 have no external market valuation, three of the score's
-five components need one, and they are absent from the ranking rather than
-placed at the bottom of it. Their mean compensation is roughly $530k against
-$810k for the players the board can rank.
+fifth.** In the most recent season the board covers 449 of 559 players. The other
+110 have no external market valuation. Three of the score's five components need
+one, so those players are absent from the ranking rather than placed at the
+bottom of it. Mean compensation among them is $532k against $808k for the players
+the board can rank.
 
-This is the survivorship finding of §10.3 arriving in the product. Transfermarkt
-tracks the players who become prominent, so the tool built to find undervalued
-players is blind to a fifth of the market, skewed toward the cheap end. It is a
-scope limit on every ranking this system produces, not a caveat about any one of
-them, and it is stated on the board above the table for that reason.
+This is §10.3's survivorship finding arriving in the product. Transfermarkt
+tracks players who become prominent, so a tool built to find undervalued players
+is blind to a fifth of the market, skewed toward the cheap end. That is a scope
+limit on every ranking the system produces rather than a caveat about any one of
+them, which is why it sits on the board above the table.
 
 **A quarter of the population is invisible to the trajectory signals, and it is
 the quarter that matters.** Players in their first observed MLS season are 22% of
@@ -427,7 +437,7 @@ director recognises — runs on three cohorts at a three-year horizon and four a
 two years. Rolling-origin validation over three cohorts yields one or two honest
 test folds: enough to report an out-of-sample number, not enough to claim a
 stable one. Track 2 is closer to a well-instrumented case study than to a
-robustly validated model, and this document will not soften that later.**
+fully validated model, and this document will not soften that later.**
 
 Track 1 — compensation progression, at 8–9 cohorts and near-complete coverage —
 carries the project's statistical weight, and carries proportionally more of it
