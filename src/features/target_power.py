@@ -108,14 +108,18 @@ def in_window_fees(cfg: Config, panel: pd.DataFrame, interim: Path,
     by_player = {pid: g for pid, g in tr.groupby("player_id")}
 
     rows = []
+    empty = tr.iloc[:0]
     scope = panel[panel["in_population"]
                   & panel[f"horizon_reached_t{horizon}"]
                   & panel["tm_player_id"].notna()]
     for season, tm_id, P in zip(scope["season"], scope["tm_player_id"],
                                 scope["prediction_date"]):
-        g = by_player.get(tm_id)
-        if g is None:
-            continue
+        # A matched player with no transfer rows is a NEGATIVE, not an absence.
+        # Skipping him -- as this did until the Phase 4 gate review -- computed
+        # the base rate over players who transferred at some point, and every
+        # power verdict below was therefore measured against the wrong
+        # denominator.
+        g = by_player.get(tm_id, empty)
         H = P + pd.DateOffset(years=horizon)
         inside = (g["event_earliest"] > P) & (g["event_latest"] <= H)
         fees = pd.to_numeric(g.loc[inside, "transfer_fee"], errors="coerce")

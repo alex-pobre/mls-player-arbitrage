@@ -44,6 +44,16 @@ An event whose plausible interval straddles either edge is excluded and counted,
 using the same interval machinery as the feature side (:mod:`src.features.pit`).
 A transfer that may or may not have happened by T+2 cannot be a label for T+2.
 
+**No transfer record means no transfer, not no observation.** A player matched to
+Transfermarkt who has no rows in the transfers table did not move, and his label
+is ``False``. The distinction matters more than it looks: making it ``NULL``
+instead defines the target only over players who transferred at some point,
+which conditions the label on the outcome. It is the one assumption in this
+module that could be wrong in a way the data cannot check -- if the
+redistribution simply omits some moves, those become false negatives -- and it
+is preferred to the alternative because the alternative is a selection effect
+rather than a measurement error.
+
 **A zero fee is censored, not free.** Transfermarkt records an undisclosed fee
 as 0, so ``target_any_fee_transfer`` and ``target_significant_transfer`` are
 different questions and are kept apart. The fee magnitude is carried separately
@@ -214,13 +224,23 @@ def transfer_targets(cfg: Config, panel: pd.DataFrame, interim: Path,
         reached = panel[f"horizon_reached_t{k}"].astype(bool)
         any_fee, significant, max_fee, ambiguous = [], [], [], []
 
+        empty = tr.iloc[:0]
         for tm_id, P, H, ok in zip(panel["tm_player_id"], panel["prediction_date"],
                                    horizon, reached):
-            if not ok or pd.isna(tm_id) or tm_id not in by_player:
+            if not ok or pd.isna(tm_id):
+                # No horizon, or no Transfermarkt record: the outcome is not
+                # observable and the label does not exist.
                 any_fee.append(pd.NA); significant.append(pd.NA)
                 max_fee.append(np.nan); ambiguous.append(pd.NA)
                 continue
-            g = by_player[tm_id]
+            # A MATCHED player with no transfer rows is a player who did not
+            # transfer, and his label is False. Treating him as unobserved --
+            # which this did until the Phase 4 gate review -- defines the target
+            # only for players who moved at some point in their career, which is
+            # conditioning the label on the outcome. It dropped 1,012 of 2,732
+            # matched rows (37%), concentrated on exactly the group least likely
+            # to be sold abroad, and inflated every positive rate accordingly.
+            g = by_player.get(tm_id, empty)
             # Wholly inside (P, H]: certainly after the prediction date and
             # certainly complete by the horizon.
             inside = (g["event_earliest"] > P) & (g["event_latest"] <= H)

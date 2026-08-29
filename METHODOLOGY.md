@@ -635,8 +635,8 @@ arrived, in the modelling population.
 | `target_mv_doubled_t2` | 49.0% | 19.6% |
 | `target_log_mv_t3` | 43.0% of 3,700 | — |
 | `target_mv_doubled_t3` | 42.8% | 23.5% |
-| `target_any_fee_transfer_t2` | 40.0% | 24.7% |
-| `target_significant_transfer_t2` | 40.0% | 11.2% |
+| `target_any_fee_transfer_t2` | 63.5% | 15.6% |
+| `target_significant_transfer_t2` | 63.5% | 7.1% |
 
 **Track 1's target coverage is 66%, not "near-complete".** §11 describes Track 1
 as having near-complete coverage, and that is true of the *feature* side —
@@ -664,6 +664,17 @@ labels.
   as 0, so "any fee-bearing sale" and "a sale above a threshold" are different
   questions and are kept apart. Fee magnitude is carried separately and is
   meaningful only conditional on a sale — brief §18's hurdle structure.
+- **No transfer record means no transfer, not no observation.** A matched player
+  with no rows in the transfers table did not move, and his label is `False`.
+  The first Phase 4 build made it null, which defined the target only over
+  players who transferred at some point — conditioning the label on the outcome.
+  It dropped 1,012 of 2,732 matched rows (37%), concentrated on exactly the
+  group least likely to be sold abroad, and inflated every positive rate: the
+  any-fee rate read 24.7% and is 15.6%; the €1m rate read 11.2% and is 7.1%.
+  Caught in the gate review, corrected, and pinned by three tests. The residual
+  risk is the mirror image and is smaller: if the redistribution omits a move
+  that happened, that row becomes a false negative — a measurement error rather
+  than a selection effect.
 
 ---
 
@@ -706,11 +717,22 @@ which would justify a threshold against a different market.
    `config/config.yaml` beside the threshold itself. It is reported with that
    verdict attached and never as a headline.
 
-**The denominator is matched players only**, because an unmatched player cannot
-be observed moving and counting him as a negative would dilute the base rate
-with rows the label never described. Match coverage rises from 30% (2015) to 87%
-(2023), so the early folds are thin for a coverage reason rather than a
-modelling one, and the report tabulates it.
+**The denominator is every matched player**, and only unmatched players are
+excluded — an unmatched player cannot be observed moving, so counting him as a
+negative would dilute the base rate with rows the label never described. It is
+worth being precise about which exclusion is legitimate, because the first build
+made the wrong one: a matched player with *no transfer history* is a negative,
+not an absence, and skipping him computed every base rate over players who had
+transferred at some point.
+
+Correcting it left the positive counts unchanged — the recovered rows are all
+negatives — and every verdict in the table above survives, with slightly more
+precision. That the conclusions are stable under a 59% increase in the
+denominator is worth more than the conclusions on their own.
+
+Match coverage still rises from 30% (2015) to 87% (2023), so the early folds are
+thin for a coverage reason rather than a modelling one, and the report tabulates
+it.
 
 ---
 

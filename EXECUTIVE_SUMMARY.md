@@ -146,10 +146,10 @@ threshold was chosen. Across rolling-origin folds, the smallest test fold at a
 €5m threshold holds **four positives**, giving a 95% interval on AUC of
 [0.41, 0.99] — an interval that contains chance — and the smallest training fold
 supports **zero** predictors at ten events each. The only variant every fold
-supports is *any fee-bearing sale* (425 positives, 5/5 folds). €1m survives as a
-secondary with a MARGINAL verdict recorded beside it. The brief asks that
-inadequate sample sizes be reported rather than worked around; this is that
-report.
+supports is *any fee-bearing sale* (425 positives at a 15.6% base rate, 5/5
+folds). €1m survives as a secondary with a MARGINAL verdict recorded beside it.
+The brief asks that inadequate sample sizes be reported rather than worked
+around; this is that report.
 
 **Track 1's coverage advantage is smaller than the phrase that recommended it.**
 Compensation is near-complete as a *feature* — 98.7% of panel rows carry one.

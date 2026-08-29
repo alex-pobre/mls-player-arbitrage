@@ -282,6 +282,16 @@ largest fee is **€790k** and p90 is **€6.8m**. And the target is undefined f
 unmatched player, so the base rates are over matched players only — coverage
 that runs 30% (2015) to 87% (2023), which is why the early folds are thin.
 
+**One correction to Phase 4's own first attempt,** found in the gate review. A
+matched player with no rows in the transfers table was being treated as
+unobserved rather than as a player who did not move. That defined the target
+only over players who had transferred at some point — conditioning the label on
+the outcome — and dropped 1,012 of 2,732 matched rows, concentrated on the group
+least likely to be sold abroad. Base rates read 24.7% (any fee) and 11.2% (€1m);
+they are 15.6% and 7.1%. **Every verdict in the table above survives the
+correction**, because the recovered rows are all negatives and the positive
+counts are unchanged.
+
 ### Correction 4 — §9.3's "near-complete coverage" describes Track 1's features, not its labels
 
 §9.3 recommended Track 1 partly on *"near-complete coverage"*. That is true of

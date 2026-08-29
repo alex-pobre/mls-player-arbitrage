@@ -84,7 +84,7 @@ are built; what follows is what survived the Phase 4 power checks.
 | Projected compensation at T+2 / T+3 | `target_log_comp_t2` / `_t3` | Built. 66% / 53% label coverage where the horizon has arrived |
 | Projected market value at T+2 / T+3 | `target_log_mv_t2` / `_t3` | Built. 49% / 43% coverage; T+2 is primary |
 | Breakout probability | `target_comp_doubled_*`, `target_mv_doubled_*` | Built. Base rates 20–36% |
-| Probability of a fee-bearing outbound sale | `target_any_fee_transfer_t2` | Built and **powered** — 425 positives, every fold passing |
+| Probability of a fee-bearing outbound sale | `target_any_fee_transfer_t2` | Built and **powered** — 425 positives at a 15.6% base rate, every fold passing |
 | Probability of a **€1m+** sale | `target_significant_transfer_t2` | Built, **MARGINAL** — reported only with that verdict attached |
 | Probability of a **€5m+** sale | — | **DROPPED.** Not powered; see Limitations §6 |
 | Fee magnitude given a sale | `target_max_transfer_fee_eur_*` | Built, conditional on a sale — a zero fee and no sale are different states |

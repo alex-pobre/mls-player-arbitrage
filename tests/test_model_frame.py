@@ -185,6 +185,37 @@ class TestTargetsMeanWhatTheySay:
             assert len(no_sale) > 0
             assert no_sale[f"target_max_transfer_fee_eur_t{k}"].isna().all()
 
+    def test_a_matched_player_who_never_moved_is_a_negative_not_a_null(
+            self, frame) -> None:
+        """The Phase 4 gate review found this one. A matched player with no rows
+        in the transfers table did not transfer; his label is False. Making it
+        null instead defines the target only over players who moved at some
+        point, which is conditioning the label on the outcome — it dropped 37%
+        of matched rows, concentrated on the group least likely to be sold, and
+        inflated every positive rate and every power verdict."""
+        transfers = pd.read_parquet(cfg.path("interim") / "tm_transfers.parquet")
+        with_rows = set(transfers["player_id"].unique())
+        eligible = frame[frame["horizon_reached_t2"].astype(bool)
+                         & frame["tm_player_id"].notna()]
+        never_moved = eligible[~eligible["tm_player_id"].isin(with_rows)]
+        assert len(never_moved) > 100, "fixture assumption changed"
+        assert never_moved["target_any_fee_transfer_t2"].notna().all()
+        assert not never_moved["target_any_fee_transfer_t2"].astype(bool).any()
+
+    def test_the_target_is_defined_for_every_matched_row_at_a_reached_horizon(
+            self, frame) -> None:
+        for k in (2, 3):
+            eligible = frame[frame[f"horizon_reached_t{k}"].astype(bool)
+                             & frame["tm_player_id"].notna()]
+            assert eligible[f"target_any_fee_transfer_t{k}"].notna().all()
+
+    def test_the_target_is_undefined_for_an_unmatched_player(self, frame) -> None:
+        """An unmatched player cannot be observed moving. That is genuinely no
+        observation, and it must stay null rather than becoming a negative."""
+        unmatched = frame[frame["tm_player_id"].isna()]
+        assert len(unmatched) > 0
+        assert unmatched["target_any_fee_transfer_t2"].isna().all()
+
     def test_significant_is_a_subset_of_any_fee(self, frame) -> None:
         for k in (2, 3):
             sig = frame[f"target_significant_transfer_t{k}"]
