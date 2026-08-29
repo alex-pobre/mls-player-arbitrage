@@ -35,7 +35,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from src.models import baselines, design, validation, zoo
+from src.models import baselines, design, uncertainty, validation, zoo
 from src.utils.config import Config, load_config
 from src.utils.logging import get_logger
 
@@ -96,6 +96,190 @@ def _fit_one_fold(frame: pd.DataFrame, d: design.Design, fold: validation.Fold,
     if fitted is not None:
         preds[fitted.name] = fitted.predictions
     return preds
+
+
+def _conformal_fold(d: design.Design, fold: validation.Fold, seed: int) -> dict | None:
+    """Split-conformal intervals for one fold, with a proper calibration split.
+
+    The discipline that makes this conformal rather than decorative: the model
+    whose residuals set the width must be the same model that predicts the test
+    fold. So it is fitted on the training seasons MINUS the most recent one, the
+    held-out season becomes the calibration set, and that same fitted model
+    predicts the test season. Re-fitting on everything after calibrating would
+    quietly invalidate the width.
+
+    The difficulty estimate for the normalised interval is a second model fitted
+    on the PROPER-TRAINING residuals only, never on the calibration set — using
+    the calibration set for both the scale and the quantile is the usual way
+    normalised conformal loses its guarantee.
+    """
+    train_seasons = fold.train_seasons
+    if len(train_seasons) < 2:
+        return None
+    cal_season = train_seasons[-1]
+    proper = train_seasons[:-1]
+
+    seasons = d.seasons.to_numpy()
+    proper_idx = np.flatnonzero(np.isin(seasons, proper))
+    cal_idx = np.flatnonzero(seasons == cal_season)
+    test_idx = np.flatnonzero(seasons == fold.test_season)
+    if min(len(proper_idx), len(cal_idx), len(test_idx)) < 30:
+        return None
+
+    tr, rest = design.prepare_tree(
+        d.X.iloc[proper_idx],
+        pd.concat([d.X.iloc[cal_idx], d.X.iloc[test_idx]]),
+        d.categorical)
+    cal_X, test_X = rest.iloc[:len(cal_idx)], rest.iloc[len(cal_idx):]
+
+    fitted = zoo.fit_tree(tr, d.y.iloc[proper_idx], cal_X,
+                          seasons[proper_idx], d.task, seed)
+    if fitted is None:
+        return None
+    pred_cal = fitted.predictions
+    fitted_test = zoo.fit_tree(tr, d.y.iloc[proper_idx], test_X,
+                               seasons[proper_idx], d.task, seed)
+    pred_test = fitted_test.predictions
+
+    if d.task != "regression":
+        return {"pred_test": pred_test, "y_test": d.y.iloc[test_idx].to_numpy()}
+
+    # Difficulty model: absolute residual on the proper-training rows, fitted
+    # with the same family. Its own in-sample optimism makes intervals slightly
+    # narrow, which is precisely what the empirical coverage check will catch.
+    train_pred = zoo.fit_tree(tr, d.y.iloc[proper_idx], tr,
+                              seasons[proper_idx], d.task, seed).predictions
+    abs_res = np.abs(d.y.iloc[proper_idx].to_numpy() - train_pred)
+    diff_model = zoo.fit_tree(tr, pd.Series(abs_res),
+                              pd.concat([cal_X, test_X]),
+                              seasons[proper_idx], "regression", seed)
+    if diff_model is None:
+        difficulty_cal = difficulty_test = None
+    else:
+        dm = np.clip(diff_model.predictions, 1e-6, None)
+        difficulty_cal, difficulty_test = dm[:len(cal_idx)], dm[len(cal_idx):]
+
+    return {
+        "intervals": uncertainty.conformal_for_fold(
+            d.y.iloc[cal_idx].to_numpy(), pred_cal,
+            d.y.iloc[test_idx].to_numpy(), pred_test,
+            difficulty_cal, difficulty_test),
+        "pred_test": pred_test,
+        "y_test": d.y.iloc[test_idx].to_numpy(),
+    }
+
+
+def _recalibrated_predictions(d: design.Design, folds: list[validation.Fold],
+                              seed: int) -> dict[int, np.ndarray]:
+    """Per fold: isotonic-recalibrated test probabilities.
+
+    Uses the same proper-train / calibration-season split as the conformal
+    intervals, for the same reason — the mapping must be fitted on data the
+    model that produced the scores has not seen.
+    """
+    out: dict[int, np.ndarray] = {}
+    seasons = d.seasons.to_numpy()
+    for fold in folds:
+        if len(fold.train_seasons) < 2:
+            continue
+        cal_season = fold.train_seasons[-1]
+        proper = fold.train_seasons[:-1]
+        proper_idx = np.flatnonzero(np.isin(seasons, proper))
+        cal_idx = np.flatnonzero(seasons == cal_season)
+        test_idx = np.flatnonzero(seasons == fold.test_season)
+        if min(len(proper_idx), len(cal_idx), len(test_idx)) < 50:
+            continue
+
+        tr, rest = design.prepare_tree(
+            d.X.iloc[proper_idx],
+            pd.concat([d.X.iloc[cal_idx], d.X.iloc[test_idx]]),
+            d.categorical)
+        fitted = zoo.fit_tree(tr, d.y.iloc[proper_idx], rest,
+                              seasons[proper_idx], d.task, seed)
+        if fitted is None:
+            continue
+        prob_cal = fitted.predictions[:len(cal_idx)]
+        prob_test = fitted.predictions[len(cal_idx):]
+        mapped = uncertainty.isotonic_recalibrate(
+            prob_cal, d.y.iloc[cal_idx].to_numpy(), prob_test)
+        if mapped is not None:
+            out[fold.test_season] = mapped
+    return out
+
+
+def run_uncertainty(d: design.Design, folds: list[validation.Fold], seed: int,
+                    y_true: dict[int, np.ndarray] | None = None,
+                    y_pred: dict[int, np.ndarray] | None = None) -> dict:
+    """Interval calibration for a regression target, or probability calibration
+    for a classification one. The second half of the Phase 5 gate question.
+
+    For classification the predictions are the ones the AUC was computed on,
+    passed in rather than re-derived: a calibration verdict about a differently
+    fitted model would be a verdict about a model nobody is reporting.
+
+    For regression the intervals need their own fit, because split conformal
+    requires the width to come from a model that has not seen the calibration
+    season. That model is one season shorter than the headline one, and its
+    point predictions are correspondingly slightly worse — which makes the
+    coverage check conservative rather than optimistic.
+    """
+    out: dict = {}
+
+    if d.task != "regression":
+        if not y_true or not y_pred:
+            return {"usable": False, "reason": "no predictions supplied"}
+        seasons = sorted(set(y_true) & set(y_pred))
+        keys = ("n", "usable", "base_rate", "brier",
+                "brier_skill_vs_base_rate", "max_absolute_gap")
+
+        raw_pooled = uncertainty.probability_calibration(
+            np.concatenate([y_true[s] for s in seasons]),
+            np.concatenate([y_pred[s] for s in seasons]))
+        raw_by_fold = {int(s): uncertainty.probability_calibration(
+            y_true[s], y_pred[s]) for s in seasons}
+
+        # Recalibrated, on a held-out training season per fold.
+        recal = _recalibrated_predictions(d, folds, seed)
+        out = {
+            "usable": True,
+            "folds_evaluated": len(seasons),
+            "calibration": raw_pooled,
+            "calibration_by_fold": {
+                s: {k: v[k] for k in keys if k in v} for s, v in raw_by_fold.items()},
+            "note": ("Pooled across folds whose base rates differ, so the pooled "
+                     "figure mixes populations; the per-fold rows are the ones "
+                     "to read."),
+        }
+        if recal:
+            r_seasons = sorted(recal)
+            out["recalibrated"] = uncertainty.probability_calibration(
+                np.concatenate([y_true[s] for s in r_seasons]),
+                np.concatenate([recal[s] for s in r_seasons]))
+            out["recalibrated_by_fold"] = {
+                int(s): {k: v[k] for k in keys if k in v}
+                for s, v in ((s, uncertainty.probability_calibration(
+                    y_true[s], recal[s])) for s in r_seasons)}
+            out["recalibration"] = (
+                "Isotonic, fitted on a held-out training season per fold and "
+                "applied to the test fold. Monotone, so the ranking and hence "
+                "the AUC are unchanged by construction; only the numbers "
+                "attached to the order move.")
+        return out
+
+    by_fold: dict[int, dict] = {}
+    for fold in folds:
+        got = _conformal_fold(d, fold, seed)
+        if got is not None and "intervals" in got:
+            by_fold[fold.test_season] = got["intervals"]
+
+    if not by_fold:
+        return {"usable": False, "folds_evaluated": 0,
+                "reason": "no fold had enough rows for a calibration split"}
+    out["folds_evaluated"] = len(by_fold)
+    out["by_fold"] = {int(s): v for s, v in by_fold.items()}
+    out["summary"] = uncertainty.summarise_coverage(by_fold)
+    out["usable"] = True
+    return out
 
 
 def run_target(cfg: Config, frame: pd.DataFrame, target: str,
@@ -161,6 +345,8 @@ def run_target(cfg: Config, frame: pd.DataFrame, target: str,
             d.task, folds, y_true, per_model[best], coverage, rank, seed)
     result["composition"] = validation.composition_shift(
         frame, target, d.horizon, list(COMPOSITION_COVARIATES))
+    best_preds = per_model.get(result["summary"]["best_model"] or "", {})
+    result["uncertainty"] = run_uncertainty(d, folds, seed, y_true, best_preds)
     return result
 
 
@@ -267,6 +453,38 @@ def main() -> None:
             log.info("    vs %-19s %s beats in %s folds, mean delta %+.4f",
                      res["primary_baseline"], name,
                      v["beats_baseline_in_folds"], v["mean_delta"])
+        unc = res.get("uncertainty", {})
+        for key, row in unc.get("summary", {}).items():
+            log.info("    interval %-24s nominal %.0f%% -> empirical %.1f%% "
+                     "(%s folds on target) %s",
+                     key, 100 * row["nominal"],
+                     100 * row["pooled_empirical_coverage"],
+                     row["folds_on_target"],
+                     "CALIBRATED" if row["calibrated"] else "NOT CALIBRATED")
+        cal = unc.get("calibration")
+        if cal and cal.get("usable"):
+            log.info("    probability calibration POOLED: Brier %.4f "
+                     "(skill %+.3f vs base rate), max gap %.3f", cal["brier"],
+                     cal["brier_skill_vs_base_rate"], cal["max_absolute_gap"])
+            for s, row in unc.get("calibration_by_fold", {}).items():
+                if not row.get("usable"):
+                    continue
+                log.info("      raw   fold %s base rate %.3f  Brier %.4f  "
+                         "skill %+.3f  max gap %.3f", s, row["base_rate"],
+                         row["brier"], row["brier_skill_vs_base_rate"],
+                         row["max_absolute_gap"])
+        rec = unc.get("recalibrated")
+        if rec and rec.get("usable"):
+            log.info("    after isotonic recalibration: Brier %.4f "
+                     "(skill %+.3f), max gap %.3f", rec["brier"],
+                     rec["brier_skill_vs_base_rate"], rec["max_absolute_gap"])
+            for s, row in unc.get("recalibrated_by_fold", {}).items():
+                if not row.get("usable"):
+                    continue
+                log.info("      recal fold %s base rate %.3f  Brier %.4f  "
+                         "skill %+.3f  max gap %.3f", s, row["base_rate"],
+                         row["brier"], row["brier_skill_vs_base_rate"],
+                         row["max_absolute_gap"])
 
 
 if __name__ == "__main__":
