@@ -71,6 +71,7 @@ COMPONENTS: dict[str, dict] = {
         "column": "pred_log_mv_growth", "higher_is_better": True,
         "provenance": "predicted",
         "needs_market_value": True,
+        "needs_transfermarkt": True,
         "label": "Predicted market-value growth to T+2",
         "note": "Model output. Out-of-sample; interval spans a factor of ~9 at "
                 "90% and must be quoted with it.",
@@ -79,6 +80,11 @@ COMPONENTS: dict[str, dict] = {
         "column": "score_sale_t2", "higher_is_better": True,
         "provenance": "predicted",
         "needs_market_value": False,
+        # Needs no VALUATION and still needs the overlay: the sale target is
+        # built from Transfermarkt transfer records. Calling a formulation
+        # "ASA-only" because it avoided the valuation columns was exactly the
+        # error this field exists to prevent.
+        "needs_transfermarkt": True,
         "label": "Sale-likelihood ordering",
         "note": "RANK ONLY. The underlying score is not a calibrated "
                 "probability (Brier skill +0.041) and is never displayed as a "
@@ -88,6 +94,7 @@ COMPONENTS: dict[str, dict] = {
         "column": "mv_residual", "higher_is_better": False,
         "provenance": "estimated",
         "needs_market_value": True,
+        "needs_transfermarkt": True,
         "label": "Undervaluation against performance-implied value",
         "note": "Residual from a model that sees no monetary feature. "
                 "Estimated, not observed: it is a model's opinion about a "
@@ -97,27 +104,71 @@ COMPONENTS: dict[str, dict] = {
         "column": "guaranteed_compensation", "higher_is_better": False,
         "provenance": "observed",
         "needs_market_value": False,
+        "needs_transfermarkt": False,
         "label": "Current compensation (lower scores higher)",
         "note": "MLSPA-published guaranteed compensation, joined as of the "
                 "prediction date. The only fully observed component -- and it "
                 "is COMPENSATION, not an acquisition fee, which is not "
                 "observable in this data.",
     },
+    # -- Track 1 components. Present under the ASA-only tier, where every
+    # -- market-value column above is absent.
+    "comp_growth_rank": {
+        "column": "pred_log_comp_growth", "higher_is_better": True,
+        "provenance": "predicted",
+        "needs_market_value": False,
+        "needs_transfermarkt": False,
+        "label": "Predicted compensation growth to T+2",
+        "note": "Track 1 model output. A rising salary is a weaker proxy for "
+                "rising value than a rising valuation, and it is the one "
+                "available without the overlay.",
+    },
+    "comp_undervaluation_rank": {
+        "column": "comp_residual", "higher_is_better": False,
+        "provenance": "estimated",
+        "needs_market_value": False,
+        "needs_transfermarkt": False,
+        "label": "Underpayment against performance-implied compensation",
+        "note": "AGE-CONFOUNDED IN THE RAW. Against price alone this residual "
+                "predicts appreciation in the OPPOSITE direction to the "
+                "undervaluation story, because it is substantially an age "
+                "proxy; the direction corrects once age is controlled. Read "
+                "with §18.2, never on its own.",
+    },
     "certainty_rank": {
         "column": "mv_interval_half_90", "higher_is_better": False,
         "provenance": "estimated",
         "needs_market_value": True,
+        "needs_transfermarkt": True,
         "label": "Narrowness of the 90% prediction interval",
         "note": "Normalised conformal half-width. Estimated. Ranked rather "
                 "than used as a level because its tail is extreme.",
     },
 }
 
-# A formulation using only components that exist for every player. Scored
-# alongside the full score because the full one is computable for a non-random
-# 59-81% of the population, and a recommendation system that silently drops the
-# untracked players is making a selection it has not declared.
-ASA_ONLY_COMPONENTS = ("sale_likelihood_rank", "acquisition_cost_rank")
+# Two formulations that survive when the market-value overlay does not, and the
+# distinction between them is the whole reason `needs_transfermarkt` exists.
+#
+# The first version of this file had ONE alternative and called it "ASA-only"
+# because it used no market-value column. Running the actual ASA-only tier
+# showed it does not exist there: its sale-likelihood component is built from
+# Transfermarkt TRANSFER records, which the overlay also supplies. A formulation
+# named for a tier it cannot run in is a documentation defect, so there are now
+# two, each named for what it actually needs.
+#
+# NO-VALUATION: avoids the valuation columns, still requires the overlay.
+# Covers every player when the overlay is on, which is its purpose -- the full
+# score covers a non-random 59-81%, and a recommendation system that silently
+# drops the untracked players is making a selection it has not declared.
+NO_VALUATION_COMPONENTS = ("sale_likelihood_rank", "acquisition_cost_rank")
+
+# ASA-ONLY: Track 1 and observed compensation, and nothing else. This is the
+# formulation that runs under `config.overlay_off.yaml`, which Phase 1 gate
+# condition 2 requires to produce a complete deliverable on its own. §17.2
+# permits Track 1 components because both Track 1 signals reached PASS; had
+# they not, this formulation would not be allowed to exist.
+ASA_ONLY_COMPONENTS = ("comp_growth_rank", "comp_undervaluation_rank",
+                       "acquisition_cost_rank")
 
 # The brief's own formula, built ONLY so its rejection is a measurement.
 # Never published as a recommendation, never denominated for a reader.
@@ -198,8 +249,10 @@ def add_scores(cfg: Config, panel: pd.DataFrame) -> pd.DataFrame:
                          ).reindex(out.index)
 
     out["opportunity_score"] = per_season(lambda b: score(b, weights))
-    out["opportunity_score_asa_only"] = per_season(
-        lambda b: score(b, {c: weights.get(c, 1.0) for c in ASA_ONLY_COMPONENTS}))
+    for name, components in (("no_valuation", NO_VALUATION_COMPONENTS),
+                             ("asa_only", ASA_ONLY_COMPONENTS)):
+        out[f"opportunity_score_{name}"] = per_season(
+            lambda b, c=components: score(b, {k: weights.get(k, 1.0) for k in c}))
     for name, alt in alternatives.items():
         out[f"opportunity_score_{name}"] = per_season(lambda b, a=alt: score(b, a))
     out[BRIEF_FORMULA] = per_season(brief_expected_surplus)
@@ -211,12 +264,18 @@ def coverage(panel: pd.DataFrame) -> dict:
     rows = []
     for season, block in panel.groupby("season"):
         entry = {"season": int(season), "population": int(len(block))}
-        for column in ("opportunity_score", "opportunity_score_asa_only"):
+        for column in ("opportunity_score", "opportunity_score_no_valuation",
+                       "opportunity_score_asa_only"):
             if column in block.columns:
                 entry[f"scoreable_{column}"] = round(
                     float(block[column].notna().mean()), 4)
-        scored = block[block["opportunity_score"].notna()]
-        unscored = block[block["opportunity_score"].isna()]
+        # When the overlay is off there is no full score at all, and comparing
+        # a scoreable set against an empty one would print two identical means.
+        reference = ("opportunity_score" if block["opportunity_score"].notna().any()
+                     else "opportunity_score_asa_only")
+        entry["coverage_reference"] = reference
+        scored = block[block[reference].notna()]
+        unscored = block[block[reference].isna()]
         # WHO is excluded matters more than how many, because §4.5 established
         # the tracked population is not a random sample of the whole one.
         for c in ("age_at_league_year_end", "guaranteed_compensation",
@@ -265,6 +324,8 @@ def component_manifest(cfg: Config) -> list[dict]:
                           else "lower is better",
              "provenance": spec["provenance"],
              "requires_market_value": spec["needs_market_value"],
+             "requires_transfermarkt": spec["needs_transfermarkt"],
+             "in_default_score": name in weights,
              "label": spec["label"], "note": spec["note"]}
             for name, spec in COMPONENTS.items()]
 
@@ -284,7 +345,14 @@ def run(cfg: Config, panel: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         "components": component_manifest(cfg),
         "alternative_weightings": dict(cfg.require(
             "evaluation", "opportunity_score", "alternative_weightings")),
+        "no_valuation_components": list(NO_VALUATION_COMPONENTS),
         "asa_only_components": list(ASA_ONLY_COMPONENTS),
+        "tier_note": (
+            "`no_valuation` uses no market-value column and still requires the "
+            "Transfermarkt overlay, because its sale-likelihood component is "
+            "built from transfer records. `asa_only` is the formulation that "
+            "runs with the overlay disabled, which Phase 1 gate condition 2 "
+            "requires. Every component declares both dependencies."),
         "coverage": coverage(in_folds),
         "component_correlations": component_correlations(in_folds),
         "interval_requirement": (
@@ -312,11 +380,14 @@ def main() -> None:
     log.info("wrote %s and %s", out, cfg.path("reports") / "opportunity_score.json")
 
     for row in summary["coverage"]["by_season"]:
-        log.info("  %d: %d players, full score covers %.0f%%, ASA-only %.0f%% "
-                 "(scoreable mean comp %s vs unscoreable %s)",
+        log.info("  %d: %d players, full %.0f%%, no-valuation %.0f%%, "
+                 "ASA-only %.0f%% (vs %s: scoreable mean comp %s, "
+                 "unscoreable %s)",
                  row["season"], row["population"],
-                 100 * row.get("scoreable_opportunity_score", 0),
-                 100 * row.get("scoreable_opportunity_score_asa_only", 0),
+                 100 * (row.get("scoreable_opportunity_score") or 0),
+                 100 * (row.get("scoreable_opportunity_score_no_valuation") or 0),
+                 100 * (row.get("scoreable_opportunity_score_asa_only") or 0),
+                 row.get("coverage_reference"),
                  row.get("mean_guaranteed_compensation_scoreable"),
                  row.get("mean_guaranteed_compensation_unscoreable"))
     log.info("component rank correlations (top 3): %s",

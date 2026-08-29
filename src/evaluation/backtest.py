@@ -122,11 +122,17 @@ SCORE_STRATEGIES: dict[str, dict] = {
         "column": "opportunity_score", "ascending": False, "family": "score",
         "description": "the Opportunity Score -- weighted mean of within-season "
                        "component ranks (§17.3)"},
+    "opportunity_score_no_valuation": {
+        "column": "opportunity_score_no_valuation", "ascending": False,
+        "family": "score",
+        "description": "computable for EVERY player when the overlay is on, "
+                       "using no market-value component -- it still needs the "
+                       "overlay for its sale-likelihood component"},
     "opportunity_score_asa_only": {
         "column": "opportunity_score_asa_only", "ascending": False,
         "family": "score",
-        "description": "the formulation computable for EVERY player, using no "
-                       "market-value component"},
+        "description": "Track 1 and observed compensation only -- the "
+                       "formulation that survives with the overlay disabled"},
     "brief_expected_surplus": {
         "column": "brief_expected_surplus", "ascending": False, "family": "score",
         "description": "brief §30's own formula, P(breakout) x projected value "

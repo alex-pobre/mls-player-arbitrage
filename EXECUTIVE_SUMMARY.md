@@ -224,6 +224,14 @@ best component (+0.805 against +0.917 for predicted growth alone), its largest
 component correlates 0.64 with simply picking cheap players, and it can only
 score 59–80% of the population, the unscoreable being systematically cheaper.
 
+**The ASA-only fallback runs and is close to worthless.** With the Transfermarkt
+overlay disabled — the tier Phase 1 required to produce a complete deliverable on
+its own — the reduced ordering returns **+0.104** median log market-value growth
+against +0.876 for picking the cheapest players, and its top-20 overlaps the full
+score's by 0.10. Every artefact is produced; the recommendations are not ones
+this project would stand behind. Every phase so far has verified that the tier
+*runs*; this is the first that can say what it is worth.
+
 Re-weighting it to win would be fitting the only test set the project has.
 Selecting the weighting prospectively from finished seasons returns +0.786
 against the fixed default's +0.805 and a hindsight bound of +1.008 — the

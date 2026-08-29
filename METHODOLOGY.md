@@ -1357,10 +1357,40 @@ anyway.**
    committee.
 3. **It is computable for 59–80% of the population, and the players it cannot
    score are systematically cheaper** — mean compensation $678k scoreable
-   against $420k unscoreable in 2019. Three of five components need a market
-   value, and §4.5 established the tracked subpopulation changed character
-   across exactly these seasons. A second ASA-only formulation covering every
-   player is scored alongside; it is weaker (+0.599) and it is complete.
+   against $420k unscoreable in 2019. Three of five weighted components need a
+   market value, and §4.5 established the tracked subpopulation changed
+   character across exactly these seasons.
+
+### 18.6a What the ASA-only tier is worth
+
+Phase 1 gate condition 2 requires the pipeline to produce a complete deliverable
+with the Transfermarkt overlay disabled. Every phase has verified that it runs.
+Phase 6 is the first that can say what the result is *worth*, and the answer is
+sobering.
+
+Two reduced formulations are scored, named for what they actually need:
+
+| Formulation | Needs | Median log MV growth | Breakout | Overlap with default |
+| --- | --- | ---: | ---: | ---: |
+| Full Opportunity Score | valuations | **+0.805** | 0.610 | — |
+| `no_valuation` | the overlay, no valuations | +0.599 | 0.480 | 0.27 |
+| `asa_only` | nothing beyond ASA | **+0.104** | 0.316 | **0.10** |
+
+**The ASA-only ordering is close to worthless as a recruitment signal**: +0.104
+against `cheapest` at +0.876 and `random` at −0.098, and its top-20 overlaps the
+full score's by 0.10 — the two shortlists are nearly disjoint. The tier runs, it
+produces every artefact, and its recommendations are not ones this project would
+stand behind. That is a more useful statement than "the ASA-only tier works",
+and no earlier phase was in a position to make it.
+
+**The naming defect this exposed.** Until the ASA-only tier was actually run
+through Phase 6, there was one reduced formulation and it was called `asa_only`
+on the grounds that it used no market-value column. It uses the sale classifier,
+whose target is built from Transfermarkt *transfer* records — so it did not exist
+on the tier it was named for, and nothing caught that because the primary tier
+runs it happily. Components now declare both dependencies separately, the two
+formulations are named for what each needs, and tests assert that a formulation
+called ASA-only contains no component requiring the overlay.
 
 **Re-weighting after seeing that table would be fitting the test set.** So the
 weighting is instead selected *prospectively* — before each season, use whichever
@@ -1410,6 +1440,8 @@ inside its top-20 and every top-20 inside its top-40.
   explaining that duplicating the row selection is how copies drift apart. A
   second consumer forgot and fitted the naive baseline on a column of NaN. The
   selection now lives in one function.
+- **A score formulation was named for a tier it could not run in** (§18.6a),
+  found by running that tier rather than by reasoning about it.
 
 ---
 

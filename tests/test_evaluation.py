@@ -482,6 +482,47 @@ class TestOpportunityScoreIsAnOrdering:
         assert "brief_expected_surplus" in backtest.SCORE_STRATEGIES
 
 
+class TestFormulationsAreNamedForWhatTheyNeed:
+    """A formulation called "ASA-only" turned out to need the Transfermarkt
+    overlay: its sale-likelihood component is built from transfer records, not
+    from valuations, so avoiding the valuation columns was not enough. It ran
+    fine on the primary tier and did not exist on the tier it was named for.
+
+    These pin the naming to the declared dependencies, so the next formulation
+    cannot repeat it."""
+
+    def test_every_component_declares_both_dependencies(self) -> None:
+        for name, spec in opportunity.COMPONENTS.items():
+            assert "needs_market_value" in spec, name
+            assert "needs_transfermarkt" in spec, name
+
+    def test_a_component_needing_a_market_value_needs_the_overlay(self) -> None:
+        """The overlay is where market values come from. The reverse does not
+        hold, and that asymmetry is the whole point of two fields."""
+        for name, spec in opportunity.COMPONENTS.items():
+            if spec["needs_market_value"]:
+                assert spec["needs_transfermarkt"], name
+
+    def test_the_asa_only_formulation_needs_no_overlay_at_all(self) -> None:
+        for name in opportunity.ASA_ONLY_COMPONENTS:
+            assert not opportunity.COMPONENTS[name]["needs_transfermarkt"], (
+                f"`{name}` needs the overlay, so a formulation containing it "
+                f"cannot be called ASA-only")
+
+    def test_the_no_valuation_formulation_needs_no_market_value(self) -> None:
+        for name in opportunity.NO_VALUATION_COMPONENTS:
+            assert not opportunity.COMPONENTS[name]["needs_market_value"], name
+
+    def test_the_two_formulations_are_actually_different(self) -> None:
+        """If they were the same set, one of the two names would be wrong."""
+        assert (set(opportunity.ASA_ONLY_COMPONENTS)
+                != set(opportunity.NO_VALUATION_COMPONENTS))
+
+    def test_both_are_backtested_rather_than_only_published(self) -> None:
+        for name in ("opportunity_score_asa_only", "opportunity_score_no_valuation"):
+            assert name in backtest.SCORE_STRATEGIES
+
+
 # --------------------------------------------------------------------------
 # robustness -- brief §34, §48, METHODOLOGY §17.5
 # --------------------------------------------------------------------------

@@ -130,6 +130,17 @@ def backtest_section(bt: dict) -> list[str]:
         "**No return on investment is claimed anywhere here.** " + bt["budget"]["note"],
         "",
     ]
+    any_outcome = any(
+        r["pooled"].get("median_log_mv_growth_mean") is not None
+        for r in bt["strategies"]["top_n_only"].values())
+    if not any_outcome:
+        L += ["> **No strategy has a scoreable outcome in this configuration.** "
+              "The backtest's outcome is market-value growth, which the "
+              "Transfermarkt overlay supplies. With the overlay disabled the "
+              "selection runs and there is nothing to score it against — which "
+              "is a property of the ASA-only tier, not a failure of the "
+              "backtest, and is stated rather than rendered as a table of "
+              "dashes.", ""]
     for key, title in (("top_n_only", "2.1 Top 20, unconstrained"),
                        ("budget_constrained", "2.2 Top 20 within the compensation budget")):
         block = bt["strategies"][key]
@@ -220,29 +231,40 @@ def opportunity_section(op: dict) -> list[str]:
         "",
         "### 3.1 Components, each labelled as brief §30 requires",
         "",
-        "| Component | Weight | Provenance | Direction | Needs a market value? | Note |",
+        "| Component | Weight | Provenance | Direction | Requires | Note |",
         "| --- | ---: | :---: | --- | :---: | --- |",
     ]
     for c in op["components"]:
+        needs = ("market value" if c["requires_market_value"]
+                 else "overlay" if c.get("requires_transfermarkt") else "none")
         L.append(f"| {c['label']} | {_plain(c['weight'], 2)} | **{c['provenance']}** "
-                 f"| {c['direction']} | {'yes' if c['requires_market_value'] else 'no'} "
-                 f"| {c['note']} |")
+                 f"| {c['direction']} | {needs} | {c['note']} |")
 
     L += ["", "### 3.2 Who can be scored, and who cannot", "",
-          "Three of the five components need a market value. The score is "
-          "therefore computable for a **non-random majority** of the "
+          "Three of the five weighted components need a market value. The score "
+          "is therefore computable for a **non-random majority** of the "
           "population, and the players it cannot score are systematically "
           "cheaper.", "",
-          "| Season | Population | Full score covers | ASA-only covers | "
+          f"_{op.get('tier_note', '')}_", "",
+          "| Season | Population | Full score | No-valuation | ASA-only | "
           "Mean comp, scoreable | Mean comp, unscoreable |",
-          "| --- | ---: | ---: | ---: | ---: | ---: |"]
+          "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for row in op["coverage"]["by_season"]:
+        def pct(key):
+            value = row.get(f"scoreable_{key}")
+            return "—" if value is None else f"{100 * value:.0f}%"
+
+        def money(key):
+            value = row.get(key)
+            return "—" if value is None else f"${value:,.0f}"
+
         L.append(
             f"| {row['season']} | {row['population']} "
-            f"| {100 * row.get('scoreable_opportunity_score', 0):.0f}% "
-            f"| {100 * row.get('scoreable_opportunity_score_asa_only', 0):.0f}% "
-            f"| ${row.get('mean_guaranteed_compensation_scoreable', 0):,.0f} "
-            f"| ${row.get('mean_guaranteed_compensation_unscoreable', 0):,.0f} |")
+            f"| {pct('opportunity_score')} "
+            f"| {pct('opportunity_score_no_valuation')} "
+            f"| {pct('opportunity_score_asa_only')} "
+            f"| {money('mean_guaranteed_compensation_scoreable')} "
+            f"| {money('mean_guaranteed_compensation_unscoreable')} |")
 
     L += ["", "### 3.3 Do the components say different things?", "",
           "| Component A | Component B | Spearman |",
