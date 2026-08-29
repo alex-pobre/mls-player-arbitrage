@@ -2,10 +2,11 @@
 
 **A recruitment decision-support system for Major League Soccer.**
 
-> **Status: Phase 5 of 7 complete.** Data foundation built and validated, the
+> **Status: Phase 6 of 7 complete.** Data foundation built and validated, the
 > point-in-time panel assembled and audited, features and targets built on top
-> of it, and models fitted and temporally validated. Every number below the fold
-> is out-of-sample — see [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
+> of it, models fitted and temporally validated, and the recruitment signal
+> backtested against the alternatives it has to beat. Every number below the
+> fold is out-of-sample — see [PROJECT_BRIEF.md](PROJECT_BRIEF.md) §45.
 
 ---
 
@@ -151,6 +152,51 @@ Per-fold tables, with label coverage in the same row as every metric, are in
 
 ---
 
+## Does the signal beat "pick cheap players"?
+
+That is the question Phase 6 exists to answer, and the answer has three parts
+that do not all agree.
+
+**In a nested test, yes.** Against a baseline that already knows both of a
+player's prices, the model's predicted market-value growth adds **+0.220 R²** on
+subsequent growth and **+0.082 AUC** on breakout, in 5 of 5 folds.
+
+**In a twenty-player shortlist, not distinguishably.** A club picking on the
+model would have seen a median log market-value growth of **+0.917** against
+**+0.876** for simply picking the cheapest players and **−0.098** for picking at
+random. The bootstrap intervals for the first two overlap heavily. The model
+beats random comfortably and beats cheap marginally, and only the first of those
+is a claim this project will make.
+
+**And the undervaluation residual points the wrong way.** Players paid *more*
+than their performance implies are the ones who appreciate — the coefficient is
+positive in 5 of 5 folds. Adding age to the baseline explains most of it (MLS
+pays veterans more, so young players look overpaid for their output, and young
+players appreciate) and leaves a smaller signal pointing the right way. The
+increment falls from +0.031 to +0.011.
+
+Two results worth more than the ordering:
+
+- **Ranking on current performance destroys value.** Every performance-ranked
+  baseline is negative, and ranking on current market value is **−0.533** with
+  76% of the portfolio falling in value. The best current performers are older
+  and already priced.
+- **Salary carries information a third-party valuation does not.** The
+  compensation residual predicts forward outcomes; the market-value residual
+  fails on every one. A Transfermarkt valuation is already partly a model of age
+  and performance, so its residual has been spent before this project sees it.
+
+The Opportunity Score is an **ordering, not an expectation** — the sale
+classifier's probabilities are not calibrated, so nothing here multiplies one by
+a value and calls the product a surplus. It is `QUALIFIED` for stability: mean
+top-20 overlap 0.61 under specification changes, and that average conceals 0.94
+stability to input noise against **0.41** to how its components are weighted.
+
+Full tables in
+[`reports/business_evaluation.md`](reports/business_evaluation.md).
+
+---
+
 ## Running it
 
 Requires **Python 3.12** (pinned deliberately — SHAP/LightGBM/CatBoost wheel
@@ -292,8 +338,8 @@ Still to come: `SCOUTING_FRAMEWORK.md`, `DECISION_FRAMEWORK.md`,
 | 3 | Panel construction, leakage audit, feature registry | ✅ complete |
 | 4 | Features and targets | ✅ complete |
 | 5 | Modelling and temporal validation | ✅ complete |
-| 6 | Backtest, undervaluation signal, Opportunity Score | next |
-| 7 | Dashboard, scouting layer, documentation | |
+| 6 | Backtest, undervaluation signal, Opportunity Score | ✅ complete |
+| 7 | Dashboard, scouting layer, documentation | next |
 
 Each phase ends at a gate: build → test → audit → review → stop.
 

@@ -158,6 +158,36 @@ errors within a player and makes each fold's standard error optimistic.
 
 ---
 
+## Intended use, restated after the backtest
+
+**Use it to order a shortlist for human scouting.** In a twenty-player backtest
+across 2019–2023 the model's ordering delivered a median log market-value growth
+of +0.917 against +0.876 for picking the cheapest available players and −0.098
+for picking at random. The margin over random is large and the margin over cheap
+is inside the bootstrap interval, so the defensible claim is that the model is a
+better starting point than chance and not that it beats a naive budget rule.
+
+**Do not use the sale probability as a probability.** Rank only.
+
+**Do not use a point prediction without its interval.** A calibrated 90% interval
+on compensation spans a factor of 4.6.
+
+**Do not read the undervaluation residual as undervaluation without controlling
+for age.** Against price alone, the compensation residual's association with
+subsequent appreciation runs in the *opposite* direction to the undervaluation
+story — overpaid players appreciate — because the residual is substantially an
+age proxy. Once age is in the baseline the direction corrects and the increment
+falls by two-thirds.
+
+**Do not apply the Opportunity Score to a player it cannot score.** It needs a
+market value for three of its five components, so it covers 59–80% of the
+population depending on season, and the players it cannot score are
+systematically cheaper. An ASA-only formulation covering everyone is weaker and
+complete; which one is appropriate depends on whether the untracked players are
+part of the question.
+
+---
+
 ## Limitations
 
 These are measured, not anticipated. Each links to the report that produced it.

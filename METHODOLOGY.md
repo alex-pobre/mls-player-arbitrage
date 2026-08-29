@@ -1201,6 +1201,218 @@ pooled number.
 
 ---
 
+## 18. Phase 6 results — business evaluation, signal, Opportunity Score
+
+`python -m src.evaluation.oos` · `undervaluation` · `opportunity` · `backtest` ·
+`robustness` · `report` → `reports/business_evaluation.md`.
+
+Every figure is out-of-sample. Models are fitted on seasons strictly before the
+row's own and predict on the **whole eligible population** of the test season
+rather than on the labelled subset, because a club at the prediction date cannot
+filter on an outcome two years away and §10.3 established that whether an outcome
+later gets recorded is correlated with the outcome itself. 2,442 rows across five
+scored folds, 2019–2023, from a panel of 3,249 — the extra 807 rows are 2017–2018
+and carry signals for the nested comparison to fit on. They are never scored.
+
+### 18.1 The gate question, answered
+
+*Does the signal add information beyond "pick cheap players"?*
+
+**Yes, and less than the headline suggests.** Three separate measurements, and
+they do not all point the same way:
+
+| Measurement | Result |
+| --- | --- |
+| Nested increment over price (§17.1) | Real: the largest is **+0.220 R²** on market-value growth, from Track 2's predicted growth |
+| Portfolio backtest against `cheapest` (§29) | **+0.917 vs +0.876** median log growth — an edge inside the bootstrap interval |
+| Once age is in the baseline | The residual's increment falls from **+0.031 to +0.011** |
+
+The nested test says the signal exists. The backtest says that at a
+twenty-player shortlist it is not distinguishable from picking cheap players.
+Both are reported because both are true, and the second is the one a sporting
+director is exposed to.
+
+### 18.2 The compensation residual points the wrong way
+
+This is the phase's most important single result and it is a negative one.
+
+`comp_residual` clears §17.1 on market-value growth (**+0.031**, 5/5 folds,
+material) and on breakout (**+0.014**, 5/5, material). Its fitted coefficient is
+**positive in 5 of 5 folds on every outcome it passes** — meaning players paid
+*more* than their performance implies are the ones who subsequently appreciate,
+get sold, and break out. That is the reverse of the undervaluation story the
+residual was built to express.
+
+An increment in R² is direction-agnostic, so a table showing only the increment
+would report this as a success. The direction column exists so it cannot.
+
+**The mechanism, diagnosed post-hoc and labelled as post-hoc.** MLS pays veterans
+more, so a young player's performance-implied compensation is low, his residual
+is therefore high, and young players appreciate. Adding age to the baseline tests
+it directly:
+
+| | Increment | Folds + | Direction correct |
+| --- | ---: | :---: | :---: |
+| Against price alone (pre-registered) | +0.0307 | 5/5 | **0/5** |
+| Against price **and age** (diagnostic) | +0.0105 | 4/5 | **5/5** |
+
+So roughly two-thirds of the apparent signal was age, and a real, much smaller
+undervaluation signal survives underneath it — pointing the right way once age is
+held. The §17.1 verdicts remain the ones computed against the pre-registered
+baseline. A criterion is not re-specified because a result was surprising, and
+the age control is reported as what it is: a diagnostic added after seeing the
+answer, which happens to improve the story and is therefore labelled twice.
+
+### 18.3 The market-value residual carries nothing
+
+`mv_residual` fails or is immaterial on every outcome under both baselines. The
+compensation residual works and the market-value one does not, and §10.2 predicts
+exactly that: a Transfermarkt valuation is *already* partly a model of age and
+performance, so the residual has been used up by the valuer before this project
+sees it. A salary is set by a bargaining process carrying different information —
+reputation, negotiation, roster mechanisms, contract timing — and it is that
+difference the compensation residual is reading.
+
+This is the clearest evidence in the project for the brief §32 question. Salary
+does contain information about future value beyond observable on-field
+performance. A third-party valuation, for this purpose, does not.
+
+### 18.4 §17.2 — Track 1 is a product, not a control
+
+Both pre-registered Track 1 signals reach PASS:
+
+| Signal | Best outcome | Increment | Folds + | Direction |
+| --- | --- | ---: | :---: | :---: |
+| `comp_residual` | market-value growth | +0.031 | 5/5 | 0/5 — inverted |
+| `comp_model_margin` | compensation growth | **+0.077** | 5/5 | **5/5** |
+
+`comp_model_margin` — Track 1's prediction minus the naive fitted baseline's, per
+player — is the cleaner of the two: it adds +0.077 R² on compensation growth and
++0.021 on market-value growth, with the coefficient in the theorised direction in
+every fold under both baselines. The control framing of §17.2 is therefore **not**
+used.
+
+That verdict is narrower than it sounds. Track 1's R² of 0.715 remains 94% one
+feature family, its honest headline remains the **+0.107** margin, and what §17.2
+establishes is only that the residual is not empty. It is not a licence to
+describe the level as a result.
+
+### 18.5 The backtest (brief §29)
+
+Twenty slots per season from the players a club could see, outcomes counted two
+years later. Selected rows, full table in `reports/business_evaluation.md`:
+
+| Strategy | Median log MV growth | Breakout | Fell | **Scoreable** | Mean age |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Model predicted growth | **+0.917** | 0.656 | 0.10 | 0.99 | 21.4 |
+| `cheapest` — the gate's opponent | +0.876 | 0.571 | 0.18 | **0.63** | 22.7 |
+| Opportunity Score | +0.805 | 0.610 | 0.10 | 1.00 | 23.7 |
+| `youngest` | +0.531 | 0.466 | 0.29 | 0.93 | 19.2 |
+| `random` | −0.098 | 0.195 | 0.52 | 0.59 | 27.2 |
+| `highest_performance` | −0.166 | 0.202 | 0.54 | 0.69 | 27.7 |
+| `highest_current_market_value` | −0.533 | 0.063 | 0.76 | 0.95 | 25.6 |
+
+**Four things in that table matter more than the ordering.**
+
+**The scoreable column is not decoration.** `cheapest` has a market-value outcome
+for 63% of its picks against the model's 99%. The two are not measured on the
+same population, so the 0.041 gap between them is partly a difference in who can
+be measured. §17.4 puts that column in this table for exactly this reason.
+
+**The bootstrap intervals overlap heavily.** Model +0.956 [+0.704, +1.229];
+`cheapest` +0.820 [+0.520, +1.114]. At twenty players and five seasons the model's
+edge over picking cheap players is not distinguishable from noise, and no claim
+is made that it is.
+
+**Ranking on current performance destroys value.** All three performance-ranked
+baselines are negative, and ranking on current market value is −0.533 with 76% of
+the portfolio falling. The best current performers are older and already priced;
+this is the arbitrage claim stated as its contrapositive.
+
+**No return on investment is claimed anywhere.** Acquisition costs for incoming
+players are not observable in this data, so the budget is a *compensation* budget
+and every currency figure is labelled **simulated value creation**, per brief §29.
+
+### 18.6 The Opportunity Score (brief §30)
+
+**An ordering, not an expectation**, per §17.3. Brief §30's product form —
+`P(breakout) × projected_value − cost` — is built and backtested rather than
+dismissed, and it finishes at +0.271 against the rank composite's +0.805. Its
+two defects are the ones §17.3 named in advance: the probability is not
+calibrated, and `cost` has to stand in for an acquisition fee this data does not
+observe.
+
+Five components, each labelled observed / estimated / predicted / simulated /
+assumed, with the manifest generated from the same definitions the score uses so
+a component cannot be added without appearing in its own labelling.
+
+**Three findings about the score that are not flattering and are reported
+anyway.**
+
+1. **It loses to its own best component.** `growth_only` scores +0.917 against
+   the weighted composite's +0.805. The weighting costs 0.11 of log growth.
+2. **Its largest component correlates 0.64 with picking cheap players.**
+   `value_growth_rank` against `acquisition_cost_rank`, Spearman 0.636. A
+   composite whose components agree that strongly is one component with a
+   committee.
+3. **It is computable for 59–80% of the population, and the players it cannot
+   score are systematically cheaper** — mean compensation $678k scoreable
+   against $420k unscoreable in 2019. Three of five components need a market
+   value, and §4.5 established the tracked subpopulation changed character
+   across exactly these seasons. A second ASA-only formulation covering every
+   player is scored alongside; it is weaker (+0.599) and it is complete.
+
+**Re-weighting after seeing that table would be fitting the test set.** So the
+weighting is instead selected *prospectively* — before each season, use whichever
+formulation worked best on the seasons already finished:
+
+| | Mean median log MV growth |
+| --- | ---: |
+| Chosen forward-only, 4 folds | +0.786 |
+| The fixed default | +0.805 |
+| Best in hindsight, achievable by nobody | +1.008 |
+
+Choosing from history does not beat the fixed default. The formulations are not
+distinguishable on five seasons of evidence, and the gap to hindsight is the size
+of the number a reader would have been quoted if the winner had been picked off
+the backtest table.
+
+### 18.7 Stability (brief §48, §17.5)
+
+**Verdict: QUALIFIED** — mean top-20 overlap 0.61, between the pre-registered
+0.50 and 0.75, so the ranking is published with the overlap figure attached.
+
+**And that mean averages two answers.** The ranking is 0.94 stable to input noise
+and **0.41** stable to how its components are weighted; on the weighting dimension
+alone it is specification-sensitive, and that is the dimension a reader choosing a
+shortlist is exposed to. The pre-registered verdict stands as written and the
+split is reported beside it, because letting a mean of two numbers stand in for
+two numbers is what this project criticises elsewhere.
+
+Across the population (§48) the score is positively associated with subsequent
+growth in **every** subgroup tested — season, position, age band, compensation
+tier, market-value tier — Spearman 0.33 to 0.65, negative nowhere. It is weakest
+in the lowest compensation tier (0.334) and strongest for centre-backs (0.622)
+and mid-tier valuations (0.618). Shortlist nesting is exact: every top-10 sits
+inside its top-20 and every top-20 inside its top-40.
+
+### 18.8 What Phase 6 found in its own work
+
+- **Three brief §29 baselines selected zero players and reported zeros**, because
+  the panel was not carrying their performance columns. Zero growth and no growth
+  render identically in a table; a strategy that cannot run now says so.
+- **The breakout-sensitivity table stated one quantity twice with different
+  values** — a log1p-differenced reconstruction disagreed with the Phase 4 label
+  on 49 of 1,434 rows, every one a player whose value doubled *exactly*.
+- **The same table silently lost its Opportunity Score column**, because
+  `backtest.STRATEGIES` is populated by a function this module did not call.
+- **`Design.frame_view` was the caller's responsibility**, with a comment
+  explaining that duplicating the row selection is how copies drift apart. A
+  second consumer forgot and fitted the naive baseline on a column of NaN. The
+  selection now lives in one function.
+
+---
+
 ## Reproduction
 
 ```
@@ -1225,5 +1437,11 @@ python -m src.features.registry
 python -m src.models.train                    # baselines first, then models
 python -m src.models.diagnostics              # collinearity, ablation, positions
 python -m src.models.report                   # -> reports/model_performance.md
+python -m src.evaluation.oos                  # out-of-sample prediction panel
+python -m src.evaluation.undervaluation       # the section 17.1 signal test
+python -m src.evaluation.opportunity          # the score, and who it can score
+python -m src.evaluation.backtest             # brief section 29
+python -m src.evaluation.robustness           # brief sections 34 and 48
+python -m src.evaluation.report               # -> reports/business_evaluation.md
 pytest
 ```

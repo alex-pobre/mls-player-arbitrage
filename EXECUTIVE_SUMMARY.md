@@ -153,12 +153,81 @@ numbers are the finding.
 
 ## 7. Key findings
 
-*Pending — Phase 5–6.*
+**1. Ranking on current performance destroys value.** Every performance-ranked
+baseline in the backtest is negative — highest on-ball value added −0.166,
+highest goals per 90 −0.300 — and ranking on current market value is **−0.533**
+with 76% of the portfolio falling over two years. The best current performers are
+older and already priced. This is the arbitrage premise stated as its
+contrapositive, and it is the most robust finding in the project.
+
+**2. Age and performance predict future market value about as well as today's
+price does.** A small ridge with no monetary feature scores 0.364 on
+market value at T+2, against the current-valuation baseline's 0.361. Age leads
+Track 2's ablation ahead of money.
+
+**3. Salary carries information a third-party valuation does not.** The
+compensation residual — what a player is paid, minus what his performance implies
+he should be paid — predicts subsequent appreciation, sale and breakout. The
+market-value residual fails on every outcome. A Transfermarkt valuation is
+already partly a model of age and performance, so its residual has been spent
+before this project sees it; a salary is set by a bargaining process carrying
+reputation, negotiation and roster mechanics as well.
+
+**4. Two of three model families fail the compensation bar, and are reported
+failing it.** An 83-feature regularised linear model is worth slightly less than
+one variable on that target.
+
+**5. Calibrated intervals are nearly unusable for a single decision.** A 90%
+compensation interval spans a factor of 4.6 — $235k to $1.1m on a $500k player.
+Honest and imprecise, and both halves are the finding.
 
 ## 8. Potential undervaluation findings
 
-*Pending — Phase 6.* The signal must be shown to add information beyond "pick
-cheap players" before anything is claimed for it.
+**The signal is real, smaller than it first appears, and initially points the
+wrong way.**
+
+**It clears the pre-registered bar.** Against a baseline that already knows both
+of a player's prices, the model's predicted market-value growth adds **+0.220 R²**
+on subsequent growth and **+0.082 AUC** on breakout, in 5 of 5 folds. Track 1's
+model margin adds +0.077 R² on compensation growth, direction correct in every
+fold.
+
+**Its direction inverts the story it was built to tell.** The compensation
+residual passes on market-value growth (+0.031, 5/5) with its coefficient
+*positive* in 5 of 5 folds: players paid **more** than their performance implies
+are the ones who appreciate. An increment in R² is direction-agnostic, so this
+would have read as a success in any table showing only the increment.
+
+The mechanism is age, diagnosed after the fact and labelled as such. MLS pays
+veterans more, so a young player's performance-implied compensation is low and
+his residual is high — and young players appreciate. With age in the baseline the
+increment falls from **+0.031 to +0.011** and the direction corrects in 5 of 5
+folds. Roughly two-thirds of the apparent undervaluation signal was age; a real
+and much smaller one survives underneath.
+
+**At the shortlist level it is not distinguishable from picking cheap players.**
+Twenty slots per season, 2019–2023: the model's ordering returns a median log
+market-value growth of **+0.917**, the cheapest-players rule **+0.876**, random
+**−0.098**. The bootstrap intervals for the first two overlap heavily, and the
+cheap rule's outcome is measured on only 63% of its picks against the model's
+99% — they are not scored on the same population. The model beats chance
+comfortably; it does not demonstrably beat a naive budget rule at this sample
+size, and no claim is made that it does.
+
+**The Opportunity Score is an ordering, not an expectation.** Brief §30's
+`P(breakout) × projected value − cost` was built and backtested rather than
+dismissed; it finishes at +0.271 against the rank composite's +0.805, and its two
+defects were named in advance — the probability is not calibrated and the
+acquisition cost is not observed. Three further things about the score are
+reported because they are true rather than because they help: it loses to its own
+best component (+0.805 against +0.917 for predicted growth alone), its largest
+component correlates 0.64 with simply picking cheap players, and it can only
+score 59–80% of the population, the unscoreable being systematically cheaper.
+
+Re-weighting it to win would be fitting the only test set the project has.
+Selecting the weighting prospectively from finished seasons returns +0.786
+against the fixed default's +0.805 and a hindsight bound of +1.008 — the
+formulations are not distinguishable on five seasons of evidence.
 
 ## 9. Salary findings
 
