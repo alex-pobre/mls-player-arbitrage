@@ -311,54 +311,79 @@ after the final pipeline run is how a late regression is introduced.
 
 ---
 
-## 8. Two faults of one class
+## 8. Five instances of one failure class
 
-Two bugs in this project produced plausible output and raised nothing. They sit
-at opposite ends of the pipeline and they are the same failure.
+Five defects in this project produced plausible output and raised nothing. They
+are spread across serialisation, similarity search, configuration, scoring, and
+the shell loop verifying the work. They are the same failure.
 
-**`np.False_` serialised as the string `"False"`.** A coverage-confound check had
-failed. `json.dumps(default=str)` wrote its result as a string, every string is
-truthy, and the generated report said the check passed. No exception. No warning.
-A document that read correctly and inverted a conclusion.
+| # | Defect | What it produced | What caught it |
+| --- | --- | --- | --- |
+| 1 | `np.False_` serialised by `default=str` | The string `"False"`, which is truthy. A coverage-confound check that had **failed** rendered as passed | Reading a generated report and disbelieving a verdict |
+| 2 | Comparables z-scored against a singleton group | Five plausible names for a 22-year-old, four of them aged 26 to 29. The target's standardised features were all `0.0`, so the "nearest" players were those closest to their own season's average | Reading the output and asking why a 22-year-old's peers were 28 |
+| 3 | `evaluation.product` added to one config and not its copy | Nothing, for three phases. The ASA-only tier's product layer was broken from the commit that pre-registered Phase 7 | Running the tier end to end during the final cleanup |
+| 4 | `opportunity.score()` renormalising onto surviving components | A pure cheapness ranking for all 3,247 rows, fully populated, called the Opportunity Score | Reading the ASA-only panel column by column after defect 3 stopped the crash |
+| 5 | `$?` captured after a pipe in the verification loop | `exit=0` for two stages that had thrown | Reading the log rather than the exit codes |
 
-**A comparables list z-scored against a singleton group.** The target player's
-season group held one member, so its mean was him and its standard deviation was
-NaN. Every one of his standardised features came out as 0.0. The five "most
-similar" players were the five closest to their own season's average. For a
-22-year-old defensive midfielder it returned four players aged 26 to 29. Nothing
-was visibly wrong. It looked like a comparables list.
+**None was caught by running the pipeline.** Every one of them ran cleanly. Four
+were caught by reading output that looked right and asking a question of it; the
+fifth was caught by not trusting the thing that was supposed to do the checking.
 
-The second is worse than the first. The serialisation fault corrupted a
-methodology document that a reviewer would read sceptically. The comparables
-fault sat in the product layer, under a player's name, where a scout would have
-acted on it.
+### 8.1 Why five is a property of the domain
 
-Neither was caught by running the pipeline, because both ran cleanly. Neither was
-caught by reading the code, because both are correct-looking three-line
-expressions. The serialisation bug was found by reading a generated report and
-disbelieving a verdict. The comparables bug was found by reading an output and
-asking why a 22-year-old's peers were 28.
+A pipeline that turns numbers into rankings degrades silently by default, because
+every stage has a defensible-looking way to carry on with less than it expected.
+A serialiser has `default=str`. A groupby has a single-member group. A config
+loader has the key it was given. A weighted mean has the components it can find.
+A shell has the exit status of the last command in the pipe. In every case the
+graceful path and the correct path diverge, and nothing in the language, the
+library or the shell marks which is which.
 
-**Both were then pinned by tests that could fail**, and writing the second test
-found a third fault: the completeness check meant to guard the comparables
-function could never fire, because `.fillna(0.0)` makes a missing value
-indistinguishable from a season average.
+So "the pipeline ran" is not evidence. It is the condition under which all five
+of these existed.
 
-This class — plausible output, no error, no exception — is what the testing
-discipline in this project exists for. The tests that matter here do not check
-that a number is right. They check that a fold's training seasons precede its
-test season, that a baseline cannot pick its own test set, that a post-hoc signal
-cannot satisfy a pre-registered verdict, that an 18-year-old's comparables skew
-young. Each of those can fail. That is the only property that makes them worth
-having.
+The one that makes the point hardest is #4, because the fallback it chose was
+the project's own null hypothesis. A repository whose central finding is that it
+cannot show its ordering beats picking cheap players had a configuration in which
+the ordering silently *was* picking cheap players, under the name of the thing
+being compared.
 
----
+### 8.2 What actually worked
 
-## 9. Two hazards found in the final cleanup, both left in place
+**Reading output as though someone else produced it.** Four of the five were
+found that way. Not by inspecting code, which looked correct in every case, and
+not by running it.
 
-Neither is a defect. Both are places where the next person to touch this
+**Tests that can fail.** Each defect is now pinned by a test that fails against
+the old behaviour: `np.False_` surviving a round trip, an 18-year-old's
+comparables skewing young, the two configs matching outside the overlay flag, a
+formulation refusing when a component's column is absent. Writing the second of
+those found a third fault underneath it — the completeness check that could never
+fire, because `.fillna(0.0)` makes a missing value indistinguishable from a
+season average.
+
+**Refusing rather than labelling.** For #4 the tempting fix was to compute the
+degraded score and mark it. That preserves the failure: a user still sees a
+ranked board, and a ranking still looks like the product. `score()` now returns
+nothing when a declared component is unavailable, and the refusal states which
+components are missing, why the score is withheld rather than approximated, and
+what the tier does still produce.
+
+### 8.3 The count is not a defect rate
+
+Five silent failures in a project this size could read as carelessness. The
+reading this review offers instead: they are five that were found, in a
+repository where finding them was the work. Two came from reviewers in this
+document, one from a cleanup pass, one from a test written for a different bug,
+and one from distrusting a verification loop. A project that reported none of
+them would not be a project with none.
+
+## 9. Two hazards left in place
+
+Neither is a defect today. Both are places where the next person to touch this
 repository could break something quietly, so they are named rather than fixed at
-the end of a finished project.
+the end of a finished project. The five in §8 are what happens when a hazard of
+this shape is left long enough.
 
 ### 9.1 The money transform exists in four places
 
@@ -417,41 +442,6 @@ phases later.
 The duplication itself remains. Replacing it with an overlay or merge mechanism
 is new behaviour in a loading path every phase depends on, and the end of a
 finished project is the wrong moment for that.
-
-### 9.3 The Opportunity Score degrades silently without the overlay
-
-Found while re-running the ASA-only tier end to end during the final cleanup, and
-it is the more serious of the two.
-
-`opportunity.score()` builds its weighted mean from `used = [c for c in weights
-if c in ranks.columns]`, then divides by the weights of the components it
-actually found. With the market-value overlay disabled, four of the five
-components do not exist: predicted growth, sale likelihood, undervaluation
-against performance-implied value, and interval narrowness all need Transfermarkt
-data. Only acquisition cost survives.
-
-**So the score renormalises onto that one component and returns a pure
-cheapness ranking, for all 3,247 rows, still called the Opportunity Score.** No
-error, no warning, no null. A column that means one thing under the primary
-configuration means something entirely different under the fallback one, and
-nothing in the output says so.
-
-The irony is not lost. This project's own finding is that it cannot demonstrate
-its ordering beats picking cheap players, and its fallback tier silently *is*
-picking cheap players while carrying the name of the thing being compared.
-
-**Two things limit the blast radius.** The purpose-built `asa_only` formulation
-is unaffected: its three components — predicted compensation growth, the
-compensation residual, and acquisition cost — all exist without the overlay, and
-it is the formulation Phase 6c measured at +0.104. And the product layer above it
-does not run at all under the fallback tier, because `scouting` raises
-`KeyError: 'score_sale_t2'` before anything is written. A loud failure sitting on
-top of a silent one.
-
-**Not fixed.** The correct behaviour is arguable — refuse to score, or score and
-label the degradation — and choosing between them is a design decision about what
-the fallback tier is for, not a cleanup. Recorded here, and in PHASE7_REVIEW §5,
-as the highest-priority defect in the repository.
 
 ---
 

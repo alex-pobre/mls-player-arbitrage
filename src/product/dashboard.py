@@ -718,10 +718,18 @@ def main() -> None:
     def read(name):
         return json.loads((reports / name).read_text(encoding="utf-8"))
 
+    reports_json = read("scouting_reports.json")
+    if reports_json.get("refused"):
+        log.warning("NO DASHBOARD -- %s", reports_json["why"])
+        log.warning("  %s", reports_json["what_this_tier_is_for"])
+        for line in reports_json["what_it_still_produces"]:
+            log.warning("    still produced: %s", line)
+        return
+
     html_text = build(
         cfg,
         pd.read_parquet(cfg.path("processed") / "opportunity_scores.parquet"),
-        read("scouting_reports.json"), read("model_results.json"),
+        reports_json, read("model_results.json"),
         read("backtest.json"), read("detection_floor.json"))
 
     out = reports / "dashboard.html"

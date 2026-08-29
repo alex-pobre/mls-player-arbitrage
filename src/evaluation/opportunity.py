@@ -146,6 +146,14 @@ COMPONENTS: dict[str, dict] = {
     },
 }
 
+# A composite must combine at least this many components. Below it, whatever is
+# left is a single ranking wearing a composite's name -- which is precisely how
+# the overlay-off configuration came to return a pure cheapness ranking called
+# the Opportunity Score. The published score declares five; the single-component
+# formulations in `alternative_weightings` exist for comparison and are never
+# published as the product.
+MIN_COMPONENTS = 3
+
 # Two formulations that survive when the market-value overlay does not, and the
 # distinction between them is the whole reason `needs_transfermarkt` exists.
 #
@@ -194,15 +202,48 @@ def component_ranks(rows: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def unavailable_components(rows: pd.DataFrame,
+                           weights: dict[str, float]) -> list[str]:
+    """Declared components whose source column is absent from ``rows``.
+
+    A missing *value* and a missing *column* are different failures. The first
+    means this player cannot be scored; the second means the formulation cannot
+    be computed at all, and the two must not be handled the same way.
+    """
+    return [c for c in weights
+            if c in COMPONENTS and COMPONENTS[c]["column"] not in rows.columns]
+
+
 def score(rows: pd.DataFrame, weights: dict[str, float],
           require_all: bool = True) -> pd.Series:
-    """Weighted mean of the component ranks, on the rows that have them all.
+    """Weighted mean of the component ranks, or nothing at all.
 
-    ``require_all`` is the honest default. Reweighting around a missing
-    component would silently score two players on two different scales and put
-    them in one ranking; a player who cannot be scored is reported as
-    unscoreable instead.
+    **Two refusals, and they answer different questions.**
+
+    ``require_all`` handles a missing *value*: a player lacking one component is
+    left null rather than scored on the rest, because reweighting around his gap
+    would put two players on two different scales in one ranking.
+
+    The check above it handles a missing *column*, and it refuses outright. If a
+    declared component does not exist in these rows, the formulation cannot be
+    computed and an all-null Series is returned. It does not fall back to the
+    components that happen to be present.
+
+    That second refusal was added after the overlay-off configuration was found
+    returning a **pure cheapness ranking under the name Opportunity Score** for
+    every row. Four of the five components need Transfermarkt data; with the
+    overlay disabled the weighted mean quietly renormalised onto acquisition
+    cost alone. No error, no null, a fully populated column that meant something
+    entirely different from what it was called.
+
+    Labelling that degradation would not have been enough. A user still sees a
+    ranked board, and a ranking still looks like the product. Refusing is what
+    makes the limitation visible.
     """
+    missing = unavailable_components(rows, weights)
+    if missing:
+        return pd.Series(np.nan, index=rows.index)
+
     ranks = component_ranks(rows)
     used = [c for c in weights if c in ranks.columns]
     if not used:
@@ -330,10 +371,60 @@ def component_manifest(cfg: Config) -> list[dict]:
             for name, spec in COMPONENTS.items()]
 
 
+def refusals(cfg: Config, panel: pd.DataFrame) -> dict:
+    """Which formulations cannot be computed here, and what remains that can.
+
+    Written to be read by someone who ran the pipeline and got no ranking. It
+    names the missing components, says why the score is withheld rather than
+    approximated, and lists what this configuration *does* produce -- so the
+    output reads as a tier that works up to a stated boundary rather than one
+    that failed.
+    """
+    weights = dict(cfg.require("evaluation", "opportunity_score", "weights"))
+    missing = unavailable_components(panel, weights)
+    if not missing:
+        return {"refused": False, "formulations_withheld": []}
+
+    return {
+        "refused": True,
+        "missing_components": missing,
+        "missing_columns": [COMPONENTS[c]["column"] for c in missing],
+        "components_available": [c for c in weights if c not in missing],
+        "minimum_components": MIN_COMPONENTS,
+        "why": (
+            "The Opportunity Score is withheld, not approximated. "
+            f"{len(missing)} of its {len(weights)} components have no source "
+            "column in this configuration, and every one of them needs the "
+            "Transfermarkt market-value overlay. Computing the weighted mean "
+            "from the remainder would renormalise onto acquisition cost and "
+            "return a cheapness ranking under the Opportunity Score's name -- "
+            "which is a different quantity, not a degraded one. Labelling that "
+            "would not help: a user still sees a ranked board, and a ranking "
+            "still looks like the product."),
+        "what_this_tier_is_for": (
+            "The ASA-only tier is a licensing hedge and a demonstration that "
+            "the pipeline stands alone through the analysis. It was never meant "
+            "to ship an opportunity ranking with no market-value inputs."),
+        "what_it_still_produces": [
+            "the full data-quality report, identity map and survivorship analysis",
+            "the point-in-time panel, feature registry and leakage audit",
+            "Track 1 end to end: compensation at T+2, its naive baselines, "
+            "rolling-origin validation and calibrated intervals",
+            "the growth-target comparison, which is a Track 1 result and needs "
+            "no valuation",
+            "the undervaluation signal tests on the compensation residual",
+            "the `asa_only` formulation, whose three components all exist here "
+            "-- reported separately, and measured at +0.104 median log growth "
+            "against +0.876 for picking cheap players",
+        ],
+    }
+
+
 def run(cfg: Config, panel: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     scored = add_scores(cfg, panel)
     in_folds = scored[scored["scored_fold"].astype(bool)]
     return scored, {
+        "refusal": refusals(cfg, panel),
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "formulation": (
             "Weighted mean of within-season percentile ranks. NOT an expected "
@@ -378,6 +469,16 @@ def main() -> None:
     scored.to_parquet(out, index=False)
     jsonio.write(summary, cfg.path("reports") / "opportunity_score.json")
     log.info("wrote %s and %s", out, cfg.path("reports") / "opportunity_score.json")
+
+    refusal = summary["refusal"]
+    if refusal["refused"]:
+        log.warning("OPPORTUNITY SCORE WITHHELD -- %s", refusal["why"])
+        log.warning("  missing components: %s",
+                    ", ".join(refusal["missing_components"]))
+        log.warning("  %s", refusal["what_this_tier_is_for"])
+        for line in refusal["what_it_still_produces"]:
+            log.warning("    still produced: %s", line)
+        return
 
     for row in summary["coverage"]["by_season"]:
         log.info("  %d: %d players, full %.0f%%, no-valuation %.0f%%, "

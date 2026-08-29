@@ -120,17 +120,16 @@ a search for undervalued players.
 
 ## 5. Unresolved issues and risks
 
-0. **The product layer does not run under the ASA-only tier, and the
-   Opportunity Score degrades silently there.** Found by the Phase 7 cleanup's
-   end-to-end run rather than by Phase 7 itself, because the Phase 6c ASA-only
-   run predated the product layer. `scouting` raises `KeyError:
-   'score_sale_t2'`; underneath that, `opportunity.score()` drops the four
-   components the overlay supplies, renormalises onto acquisition cost alone,
-   and returns a cheapness ranking under the name Opportunity Score for all
-   3,247 rows. **The highest-priority defect in the repository**, described in
-   `FINAL_REVIEW` §9.3. Unfixed: whether the right behaviour is to refuse to
-   score or to score and label the degradation is a design decision about what
-   the fallback tier is for, not a cleanup.
+0. ~~**The Opportunity Score degrades silently under the ASA-only tier.**~~
+   **Fixed after this review.** `opportunity.score()` had been dropping the four
+   components the overlay supplies, renormalising onto acquisition cost alone,
+   and returning a cheapness ranking under the name Opportunity Score for all
+   3,247 rows. It now refuses: a formulation whose declared components are not
+   all available returns nothing, and the refusal states what is missing, why
+   the score is withheld rather than approximated, and what the tier still
+   produces. The product layer inherits that refusal instead of raising
+   `KeyError`. **The ASA-only tier now stops at a stated boundary rather than a
+   defect.** Recorded as instance 4 in `FINAL_REVIEW` §8.
 
 1. **The two objections in `FINAL_REVIEW` §7 stand** — no pre-MLS data, and
    roster mechanics confounding the compensation residual. Both are data limits.

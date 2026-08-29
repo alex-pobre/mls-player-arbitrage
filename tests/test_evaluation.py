@@ -361,6 +361,11 @@ def _candidates(n=100, season=2020) -> pd.DataFrame:
         "comp_residual": rng.normal(0, 0.7, n),
         "mv_residual": rng.normal(0, 0.7, n),
         "comp_model_margin": rng.normal(0, 0.3, n),
+        # The fifth Opportunity Score component. Absent until the refusal tests
+        # were written, which meant the fixture could not represent a fully
+        # scoreable population -- the same shape as the bug being tested for.
+        "mv_interval_half_90": rng.uniform(0.5, 2.5, n),
+        "pred_log_comp_growth": rng.normal(0.2, 0.4, n),
         "scored_fold": True,
     })
 
@@ -1016,3 +1021,126 @@ class TestCoverageGapResults:
 
     def test_what_remains_uncovered_is_stated(self) -> None:
         assert "remain blind" in self._result()["what_remains_uncovered"]
+
+
+class TestTheScoreRefusesRatherThanDegrading:
+    """The overlay-off configuration returned a pure cheapness ranking under the
+    name Opportunity Score, for every row, with no error and no null.
+
+    `score()` built its weighted mean from the components it could find and
+    renormalised onto them. Four of the five need Transfermarkt data, so with the
+    overlay disabled only acquisition cost survived. A project whose central
+    finding is that it cannot show its ordering beats picking cheap players had a
+    fallback tier that silently was picking cheap players.
+
+    Labelling the degradation was considered and rejected: a user still sees a
+    ranked board, and a ranking still looks like the product. These tests pin the
+    refusal.
+    """
+
+    @staticmethod
+    def _weights():
+        return dict(cfg.require("evaluation", "opportunity_score", "weights"))
+
+    def test_the_score_is_withheld_when_a_component_column_is_absent(self) -> None:
+        rows = _candidates(80)
+        without_overlay = rows.drop(columns=["pred_log_mv_growth", "mv_residual",
+                                             "score_sale_t2"])
+        values = opportunity.score(without_overlay, self._weights())
+        assert values.isna().all(), (
+            "a formulation missing components must return nothing, not a "
+            "renormalised ranking over whatever remains")
+
+    def test_it_does_not_fall_back_to_the_surviving_component(self) -> None:
+        """The specific failure. With only acquisition cost present the old code
+        returned the cost rank, fully populated, called the Opportunity Score."""
+        rows = _candidates(80)
+        cost_only = rows.drop(columns=["pred_log_mv_growth", "mv_residual",
+                                       "score_sale_t2", "mv_interval_half_90"],
+                              errors="ignore")
+        values = opportunity.score(cost_only, self._weights())
+        cost_rank = cost_only["guaranteed_compensation"].rank(pct=True)
+        assert values.isna().all()
+        assert not values.equals(cost_rank)
+
+    def test_a_missing_value_and_a_missing_column_are_handled_differently(self) -> None:
+        """A player lacking one value is unscoreable. A formulation lacking one
+        column is uncomputable. Collapsing the two is the bug."""
+        rows = _candidates(80)
+        rows.loc[rows.index[:10], "mv_residual"] = np.nan
+        values = opportunity.score(rows, self._weights())
+        assert values.iloc[:10].isna().all()
+        assert values.iloc[10:].notna().any(), (
+            "a missing value must not withhold the whole formulation")
+
+    def test_the_refusal_names_what_is_missing_and_what_still_works(self) -> None:
+        rows = _candidates(80).drop(columns=["pred_log_mv_growth", "mv_residual",
+                                             "score_sale_t2"])
+        out = opportunity.refusals(cfg, rows)
+        assert out["refused"] is True
+        assert set(out["missing_components"]) >= {"value_growth_rank",
+                                                  "undervaluation_rank",
+                                                  "sale_likelihood_rank"}
+        assert "withheld, not approximated" in out["why"]
+        assert "licensing hedge" in out["what_this_tier_is_for"]
+        assert any("Track 1" in line for line in out["what_it_still_produces"])
+
+    def test_no_refusal_when_every_component_is_present(self) -> None:
+        out = opportunity.refusals(cfg, _candidates(80))
+        assert out["refused"] is False
+
+    def test_the_published_score_declares_at_least_the_stated_minimum(self) -> None:
+        """No code path may publish a score built from fewer than
+        MIN_COMPONENTS. The single-component formulations exist for comparison
+        and are never the product."""
+        weights = self._weights()
+        assert len(weights) >= opportunity.MIN_COMPONENTS, (
+            f"the published Opportunity Score declares {len(weights)} "
+            f"components, below the stated minimum of "
+            f"{opportunity.MIN_COMPONENTS}")
+
+    def test_every_scored_formulation_uses_all_of_its_declared_components(self) -> None:
+        """Whatever a formulation declares, it computes with all of it or not at
+        all. This is the invariant the renormalisation broke."""
+        rows = _candidates(80)
+        formulations = {"default": self._weights()}
+        for name, alt in cfg.require("evaluation", "opportunity_score",
+                                     "alternative_weightings").items():
+            formulations[name] = dict(alt)
+        formulations["asa_only"] = {c: 1.0 for c in opportunity.ASA_ONLY_COMPONENTS}
+        formulations["no_valuation"] = {c: 1.0
+                                        for c in opportunity.NO_VALUATION_COMPONENTS}
+
+        for name, weights in formulations.items():
+            for drop in list(weights):
+                if drop not in opportunity.COMPONENTS:
+                    continue
+                column = opportunity.COMPONENTS[drop]["column"]
+                if column not in rows.columns:
+                    continue
+                reduced = rows.drop(columns=[column])
+                values = opportunity.score(reduced, weights)
+                assert values.isna().all(), (
+                    f"`{name}` still produced a score with `{drop}` unavailable")
+
+
+@requires_panel
+class TestTheRefusalFiresWithTheOverlayOff:
+    """End-to-end, against the real overlay-off panel shape rather than a
+    fixture: the columns four of the five components need do not exist there."""
+
+    def test_the_overlay_off_panel_shape_triggers_the_refusal(self) -> None:
+        panel = pd.read_parquet(PANEL)
+        overlay_supplied = [name for name, spec in opportunity.COMPONENTS.items()
+                            if spec["needs_transfermarkt"]]
+        columns = [opportunity.COMPONENTS[c]["column"] for c in overlay_supplied]
+        without = panel.drop(columns=[c for c in columns if c in panel.columns])
+
+        out = opportunity.refusals(cfg, without)
+        assert out["refused"] is True
+        weights = dict(cfg.require("evaluation", "opportunity_score", "weights"))
+        assert len(out["missing_components"]) == sum(
+            1 for c in weights if c in overlay_supplied)
+
+        values = opportunity.score(without, weights)
+        assert values.isna().all()

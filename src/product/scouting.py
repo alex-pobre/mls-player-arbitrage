@@ -31,6 +31,7 @@ import datetime as dt
 import numpy as np
 import pandas as pd
 
+from src.evaluation import opportunity
 from src.product import comparables, explain
 from src.utils.config import Config, load_config
 from src.utils import jsonio
@@ -194,6 +195,16 @@ def build_all(cfg: Config, panel: pd.DataFrame, frame: pd.DataFrame,
               season: int | None = None) -> dict:
     """Reports for the top-ranked players of the most recent scored season."""
     size = int(cfg.require("evaluation", "product", "shortlist_size"))
+
+    # The product layer sits on the Opportunity Score, so it inherits the
+    # score's refusal rather than working around it. Reached under the ASA-only
+    # tier, where four of the five components have no source column.
+    refusal = opportunity.refusals(cfg, panel)
+    if refusal["refused"]:
+        return {"generated_at": dt.datetime.now(dt.timezone.utc)
+                .isoformat(timespec="seconds"),
+                "refused": True, **refusal, "reports": []}
+
     scored = panel[panel["scored_fold"].astype(bool)]
     season = season or int(scored["season"].max())
     season_rows = scored[scored["season"] == season].copy()
@@ -240,6 +251,14 @@ def main() -> None:
                     pd.read_parquet(cfg.path("processed") / "model_frame.parquet"),
                     a.season)
     jsonio.write(out, cfg.path("reports") / "scouting_reports.json")
+
+    if out.get("refused"):
+        log.warning("NO SCOUTING REPORTS -- %s", out["why"])
+        log.warning("  missing components: %s", ", ".join(out["missing_components"]))
+        log.warning("  %s", out["what_this_tier_is_for"])
+        for line in out["what_it_still_produces"]:
+            log.warning("    still produced: %s", line)
+        return
     log.info("wrote %s: %d reports for season %d (%d players unscoreable)",
              cfg.path("reports") / "scouting_reports.json", out["shortlist_size"],
              out["season"], out["unscoreable_players"])
