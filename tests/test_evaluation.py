@@ -515,6 +515,42 @@ class TestStabilityVerdict:
             "evaluation", "robustness", "overlap_unstable_below")
 
 
+class TestBreakoutThresholdMatchesThePhase4Label:
+    """Two definitions of one quantity in one document is a defect even when
+    both are defensible.
+
+    The first version of the sensitivity table compared log1p differences
+    against log(multiple) and disagreed with `target_mv_doubled_t2` on 49 of
+    1,434 rows -- every one a player whose value doubled EXACTLY, because
+    log1p(2v+1) - log1p(v+1) falls ~1e-7 short of log(2) and Transfermarkt
+    publishes round numbers. It shifted the population rate from 0.190 to 0.156.
+    """
+
+    @pytest.mark.skipif(not PANEL.exists(), reason="panel not built")
+    def test_the_sensitivity_table_reproduces_the_label_at_the_phase_4_multiple(self) -> None:
+        panel = pd.read_parquet(cfg.path("processed") / "opportunity_scores.parquet")
+        panel = panel[panel["scored_fold"].astype(bool)]
+        out = robustness.breakout_threshold_sensitivity(cfg, panel, 20)
+
+        multiple = float(cfg.require("targets", "breakout_multiple"))
+        row = next(r for r in out["by_multiple"] if r["multiple"] == multiple)
+
+        label = panel["target_mv_doubled_t2"]
+        expected = float(label.dropna().astype(bool).mean())
+        assert row["population_rate"] == pytest.approx(expected, abs=0.005), (
+            "the derived breakout rate and the Phase 4 label disagree")
+
+    def test_an_exact_doubling_counts_as_a_breakout(self) -> None:
+        """The boundary case that was being dropped."""
+        rows = _candidates(60)
+        rows["market_value_eur"] = 1_000_000.0
+        rows["target_log_mv_t2"] = np.log1p(2_000_000.0)
+        rows["opportunity_score"] = np.linspace(0, 1, len(rows))
+        out = robustness.breakout_threshold_sensitivity(cfg, rows, 20)
+        row = next(r for r in out["by_multiple"] if r["multiple"] == 2.0)
+        assert row["population_rate"] == 1.0
+
+
 class TestOverlap:
     def test_identical_shortlists_overlap_completely(self) -> None:
         assert robustness.overlap({1, 2, 3}, {1, 2, 3}) == 1.0

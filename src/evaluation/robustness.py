@@ -50,6 +50,12 @@ from src.utils.logging import get_logger
 log = get_logger(__name__)
 
 
+# Relative tolerance for recovering a raw market value from its log. See
+# `breakout_threshold_sensitivity`: without it, a player whose value doubled
+# exactly fails a strict `>=` on the last bits of the mantissa.
+BREAKOUT_ROUND_TRIP_TOLERANCE = 1e-9
+
+
 def overlap(a: set, b: set) -> float:
     """Share of one top-N that appears in the other. Symmetric at equal sizes."""
     if not a or not b:
@@ -167,16 +173,46 @@ def breakout_threshold_sensitivity(cfg: Config, panel: pd.DataFrame, n: int) -> 
     multiples = [float(cfg.require("targets", "breakout_multiple"))] + [
         float(v) for v in cfg.require("evaluation", "robustness",
                                       "alternative_breakout_multiples")]
-    growth = pd.to_numeric(panel["obs_log_mv_growth"], errors="coerce")
+
+    # RECONSTRUCTED FROM THE RAW VALUES, exactly as src/features/targets.py
+    # builds `target_mv_doubled_t2`: `future >= multiple * base`.
+    #
+    # The first version of this compared log1p differences against log(multiple)
+    # and disagreed with the Phase 4 label on 49 of 1,434 rows -- every one of
+    # them a player whose value doubled EXACTLY. log1p(2v+1) - log1p(v+1) falls
+    # about 1e-7 short of log(2), so the comparison failed at the boundary, and
+    # the boundary is densely populated because Transfermarkt publishes round
+    # numbers. The error was one-directional and shifted the population rate
+    # from 0.190 to 0.156.
+    #
+    # Two definitions of one quantity in one document is a defect even when both
+    # are defensible. There is now one, and a test asserts this reproduces the
+    # Phase 4 label at the Phase 4 multiple.
+    base = pd.to_numeric(panel["market_value_eur"], errors="coerce")
+    future = np.expm1(pd.to_numeric(panel["target_log_mv_t2"], errors="coerce"))
+    observed = base.notna() & future.notna() & (base > 0)
 
     rows = []
     for multiple in sorted(set(multiples)):
-        hit = growth >= np.log(multiple)
+        # The relative tolerance is the `expm1(log1p(x)) != x` round trip, not a
+        # loosened definition. The panel stores the future value in logs, so
+        # recovering it costs a few bits in the mantissa -- and a strict `>=`
+        # then drops the exact doublings all over again, 8 of them here. At
+        # 1e-9 the comparison agrees with `target_mv_doubled_t2` on every row,
+        # which the test asserts rather than assumes.
+        hit = (future >= multiple * base * (1 - BREAKOUT_ROUND_TRIP_TOLERANCE)) & observed
         entry = {"multiple": multiple,
-                 "population_rate": round(float(hit[growth.notna()].mean()), 4)}
+                 "population_rate": round(float(hit[observed].mean()), 4)}
         for strategy in ("opportunity_score", "cheapest", "youngest"):
             column = backtest.STRATEGIES.get(strategy, {}).get("column")
             if column is None or column not in panel.columns:
+                # Loudly, not silently. A strategy absent from this comparison
+                # is a hole in the table, and a hole rendered as an em dash is
+                # indistinguishable from a measured zero.
+                log.warning("breakout sensitivity: `%s` has no ranking column "
+                            "in the panel and is omitted from the table",
+                            strategy)
+                entry[f"{strategy}_rate"] = None
                 continue
             ascending = backtest.STRATEGIES[strategy]["ascending"]
             picks = top_n_by(panel, column, n, ascending)
@@ -184,7 +220,7 @@ def breakout_threshold_sensitivity(cfg: Config, panel: pd.DataFrame, n: int) -> 
             for season, ids in picks.items():
                 sel = panel[(panel["season"] == season)
                             & panel["player_id"].isin(ids)]
-                sel_hit = hit[sel.index][growth[sel.index].notna()]
+                sel_hit = hit[sel.index][observed[sel.index]]
                 if len(sel_hit):
                     rates.append(float(sel_hit.mean()))
             entry[f"{strategy}_rate"] = (round(float(np.mean(rates)), 4)
@@ -430,6 +466,13 @@ def verdict(cfg: Config, results: dict) -> dict:
 def run(cfg: Config, panel: pd.DataFrame) -> dict:
     n = int(cfg.require("evaluation", "backtest", "top_n"))
     scored = panel[panel["scored_fold"].astype(bool)].copy()
+
+    # `backtest.STRATEGIES` gains its score entries only when `backtest.run`
+    # registers them, and this module does not call it. Without this the
+    # breakout-threshold table looked up `opportunity_score`, found nothing, and
+    # rendered an em dash -- a column of missing values where the comparison
+    # that matters was supposed to be. Registering here makes the lookup find it.
+    backtest.register_score_strategies(scored)
 
     results = {
         "top_n": n,
