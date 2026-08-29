@@ -10,12 +10,15 @@ a green suite.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
 from src.utils.config import load_config
 
 cfg = load_config()
+ROOT = Path(__file__).resolve().parents[1]
 INTERIM = cfg.path("interim")
 PROCESSED = cfg.path("processed")
 
@@ -353,3 +356,43 @@ class TestPredictionPointsLeakage:
         assert hs["known_dp_recall"] == 1.0, [
             c for c in hs["known_dp_checks"] if not c["passed"]
         ]
+
+
+class TestTheTwoConfigsStayInStep:
+    """`config.overlay_off.yaml` is a full copy of `config.yaml` with one flag
+    flipped, and nothing about that arrangement makes a one-sided edit fail.
+
+    It had already happened once. The `evaluation.product` block was added to
+    the primary config when the Phase 7 gate conditions were pre-registered and
+    never to the copy, so the ASA-only tier's product layer was broken from that
+    commit until the final cleanup ran it end to end. A missing config key is a
+    loud failure; a missing config key in the file that nothing routinely
+    exercises is a silent one.
+
+    This does not fix the duplication. It makes the divergence fail here instead
+    of three phases later.
+    """
+
+    @staticmethod
+    def _load(name: str) -> dict:
+        import yaml
+        return yaml.safe_load(
+            (ROOT / "config" / name).read_text(encoding="utf-8"))
+
+    def test_the_only_difference_is_the_overlay_flag(self) -> None:
+        primary = self._load("config.yaml")
+        overlay_off = self._load("config.overlay_off.yaml")
+
+        assert (primary["sources"]["transfermarkt"]["enable_market_value_overlay"]
+                is True)
+        assert (overlay_off["sources"]["transfermarkt"]["enable_market_value_overlay"]
+                is False)
+
+        # Neutralise the one intended difference, then require exact equality.
+        overlay_off["sources"]["transfermarkt"]["enable_market_value_overlay"] = True
+        differing = sorted(k for k in set(primary) | set(overlay_off)
+                           if primary.get(k) != overlay_off.get(k))
+        assert differing == [], (
+            f"the two configs diverge beyond the overlay flag, in {differing}. "
+            f"A key added to one and not the other makes the ASA-only tier "
+            f"verify a different configuration than the one being tested.")

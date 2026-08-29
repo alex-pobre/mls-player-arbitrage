@@ -34,7 +34,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from src.models import baselines, design, validation, zoo
+from src.models import design, validation, zoo
 from src.utils.config import Config, load_config
 from src.utils import jsonio
 from src.utils.logging import get_logger

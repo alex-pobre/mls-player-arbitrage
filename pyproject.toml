@@ -24,8 +24,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Not used in Phase 2. Installed now only to verify wheel availability on 3.12,
-# which was the stated reason for pinning the interpreter.
+# Installed in Phase 2 only to verify wheel availability on 3.12, which was the
+# stated reason for pinning the interpreter. Phases 5-7 depend on all of them:
+# scikit-learn and lightgbm for every model, shap for the §28 explanations,
+# matplotlib transitively. xgboost and catboost remain installed and unused --
+# Phase 5 chose LightGBM as the single GBDT and recorded the comparison as not
+# made (PHASE5_REVIEW §6).
 modeling = [
     "scikit-learn>=1.5",
     "lightgbm>=4.5",

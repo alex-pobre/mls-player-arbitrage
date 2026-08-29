@@ -181,11 +181,6 @@ def register_score_strategies(panel: pd.DataFrame) -> list[str]:
         added.append(column)
     return added
 
-# Outcomes counted for a selected portfolio. Each is measured only where the
-# label exists, and the share where it exists is reported alongside.
-OUTCOME_COLUMNS = ("obs_log_mv_growth", "target_mv_doubled_t2",
-                   "target_any_fee_transfer_t2", "target_max_transfer_fee_eur_t2")
-
 
 def add_derived_columns(panel: pd.DataFrame) -> pd.DataFrame:
     """Columns a strategy needs that the panel does not carry directly."""

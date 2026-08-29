@@ -70,7 +70,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.features.pit import KNOWN, annotate_transfers
+from src.features.pit import annotate_transfers
 from src.utils.config import Config
 from src.utils.logging import get_logger
 

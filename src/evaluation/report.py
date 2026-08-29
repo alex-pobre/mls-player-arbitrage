@@ -27,7 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from src.utils.config import Config, load_config
+from src.utils.config import load_config
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)

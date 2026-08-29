@@ -125,8 +125,10 @@ OUTCOMES = (
 def log1p_of(values: pd.Series | np.ndarray) -> np.ndarray:
     """``log1p`` of a money column, with negatives treated as missing.
 
-    The same transform the targets use, kept in one place so a residual and its
-    target can never end up on different scales.
+    The same transform the targets use. It is NOT the only copy of it: four
+    modules define this transform independently, and an earlier version of this
+    docstring claimed otherwise. See FINAL_REVIEW §9 for the four locations and
+    why they were not consolidated at the end of a finished project.
     """
     v = pd.to_numeric(pd.Series(np.asarray(values).ravel()), errors="coerce").to_numpy(float)
     return np.log1p(np.where(v < 0, np.nan, v))

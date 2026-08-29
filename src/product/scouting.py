@@ -142,17 +142,17 @@ def build_report(cfg: Config, panel: pd.DataFrame, season_rows: pd.DataFrame,
     report = {
         "player": {
             "name": row.get("player_name"),
-            "age": _number(row.get("age_at_league_year_end")),
+            "age": comparables.to_number(row.get("age_at_league_year_end")),
             "position": row.get("general_position"),
             "season": int(row["season"]),
             "prediction_date": str(row.get("prediction_date")),
         },
         "current_profile": {
-            "minutes": _number(row.get("minutes_played"), 0),
-            "share_of_available_minutes": _number(
+            "minutes": comparables.to_number(row.get("minutes_played"), 0),
+            "share_of_available_minutes": comparables.to_number(
                 row.get("minutes_share_of_available"), 3),
-            "goals_added_per_90": _number(row.get("ga_total_p90"), 3),
-            "xg_plus_xa_per_90": _number(row.get("xgoals_plus_xassists_p90"), 3),
+            "goals_added_per_90": comparables.to_number(row.get("ga_total_p90"), 3),
+            "xg_plus_xa_per_90": comparables.to_number(row.get("xgoals_plus_xassists_p90"), 3),
             "compensation": _money(row.get("guaranteed_compensation")),
             "market_value": _money(row.get("market_value_eur"), "€"),
             "first_mls_season": first_season,
@@ -163,10 +163,10 @@ def build_report(cfg: Config, panel: pd.DataFrame, season_rows: pd.DataFrame,
             "projected_90_interval": (
                 f"{_money(np.expm1(low), '€')} – {_money(np.expm1(high), '€')}"
                 if pd.notna(low) and pd.notna(high) else None),
-            "interval_spans_a_factor_of": _number(interval_multiple, 1),
+            "interval_spans_a_factor_of": comparables.to_number(interval_multiple, 1),
             # §17.3: a decile, never a percentage.
             "sale_likelihood_decile": _decile(sale_scores, row.get("score_sale_t2")),
-            "opportunity_score_percentile": _number(
+            "opportunity_score_percentile": comparables.to_number(
                 100 * row.get("opportunity_score"), 0)
             if pd.notna(row.get("opportunity_score")) else None,
             "opportunity_score_note": (
@@ -188,9 +188,6 @@ def build_report(cfg: Config, panel: pd.DataFrame, season_rows: pd.DataFrame,
         cfg, panel, row["player_id"], int(row["season"]))
     return report
 
-
-def _number(value, digits: int = 2):
-    return None if pd.isna(value) else round(float(value), digits)
 
 
 def build_all(cfg: Config, panel: pd.DataFrame, frame: pd.DataFrame,

@@ -52,7 +52,7 @@ import pandas as pd
 
 from src.features import roster_status
 from src.features.pit import (
-    AMBIGUOUS, FUTURE, KNOWN,
+    AMBIGUOUS, KNOWN,
     annotate_transfers, asof_join, classify_against_date, prediction_date,
 )
 from src.utils.config import Config, load_config

@@ -45,7 +45,6 @@ Usage: imported by :mod:`src.models.train_uncertainty`.
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 from sklearn.calibration import calibration_curve
 
 from src.utils.logging import get_logger

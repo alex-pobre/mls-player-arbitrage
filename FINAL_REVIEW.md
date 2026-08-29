@@ -354,6 +354,107 @@ having.
 
 ---
 
+## 9. Two hazards found in the final cleanup, both left in place
+
+Neither is a defect. Both are places where the next person to touch this
+repository could break something quietly, so they are named rather than fixed at
+the end of a finished project.
+
+### 9.1 The money transform exists in four places
+
+`log1p` of a currency column, with negatives masked to NaN, is defined
+independently in:
+
+- `src/features/targets.py` — `_log1p`, returns a Series, masks with `v >= 0`
+- `src/models/baselines.py` — `_log1p`, returns an ndarray, masks with `v < 0`
+- `src/evaluation/growth_target.py` — `_log1p`, identical to the above
+- `src/evaluation/oos.py` — `log1p_of`, identical apart from a `ravel`
+
+The semantics agree. The return types do not, and the docstring in `oos.py`
+claimed the transform was "kept in one place so a residual and its target can
+never end up on different scales." That claim was false and has been removed.
+
+**This is the same drift class as the `Design.frame_view` bug.** That one also
+had a comment asserting a single source of truth, and a second consumer that
+quietly grew its own copy and fitted a baseline on a column of NaN. Here the four
+copies happen to agree, so nothing is currently wrong. What is wrong is that
+nothing enforces the agreement, and a change to one of them would be invisible in
+the other three.
+
+**Not consolidated, deliberately.** `targets.py` produces the committed target
+columns and `baselines.py` produces the naive bar every Phase 5 result is
+measured against. Merging four functions with two different return types through
+both of those, on a project whose numbers are already published, risks changing a
+figure for a tidiness gain. The right time was before Phase 5. The right thing
+now is to say so.
+
+### 9.2 The ASA-only tier's config is a full copy
+
+`config/config.overlay_off.yaml` duplicates `config/config.yaml` in its entirety
+with one flag flipped. It needed a parallel edit three times, in Phases 6, 6b and
+7.
+
+**This is not a hypothetical. It had already happened.** The `evaluation.product`
+block — shortlist size, comparable features, and the three board disclosures —
+was added to the primary config when the Phase 7 gate conditions were
+pre-registered and never to the copy. The ASA-only tier's product layer was
+broken from that commit onward. The final cleanup's end-to-end run is what
+surfaced it: `scouting` died on a missing config key, and `dashboard` then died
+on the file `scouting` had not written.
+
+Two things kept it hidden. The Phase 6c run of the ASA-only tier predated the
+product layer, so at that point there was nothing to break. And the shell loop
+verifying this cleanup's run captured `$?` after a pipe, which reports the exit
+status of `tail` rather than of Python, so both failures were recorded as exit 0.
+The verification was wrong in the same pass that found the defect, and only
+reading the log caught it.
+
+Fixed by copying the block across, taken from the primary file rather than
+retyped. A test now loads both configs, neutralises the overlay flag, and
+requires exact equality — so a one-sided edit fails immediately instead of three
+phases later.
+
+The duplication itself remains. Replacing it with an overlay or merge mechanism
+is new behaviour in a loading path every phase depends on, and the end of a
+finished project is the wrong moment for that.
+
+### 9.3 The Opportunity Score degrades silently without the overlay
+
+Found while re-running the ASA-only tier end to end during the final cleanup, and
+it is the more serious of the two.
+
+`opportunity.score()` builds its weighted mean from `used = [c for c in weights
+if c in ranks.columns]`, then divides by the weights of the components it
+actually found. With the market-value overlay disabled, four of the five
+components do not exist: predicted growth, sale likelihood, undervaluation
+against performance-implied value, and interval narrowness all need Transfermarkt
+data. Only acquisition cost survives.
+
+**So the score renormalises onto that one component and returns a pure
+cheapness ranking, for all 3,247 rows, still called the Opportunity Score.** No
+error, no warning, no null. A column that means one thing under the primary
+configuration means something entirely different under the fallback one, and
+nothing in the output says so.
+
+The irony is not lost. This project's own finding is that it cannot demonstrate
+its ordering beats picking cheap players, and its fallback tier silently *is*
+picking cheap players while carrying the name of the thing being compared.
+
+**Two things limit the blast radius.** The purpose-built `asa_only` formulation
+is unaffected: its three components — predicted compensation growth, the
+compensation residual, and acquisition cost — all exist without the overlay, and
+it is the formulation Phase 6c measured at +0.104. And the product layer above it
+does not run at all under the fallback tier, because `scouting` raises
+`KeyError: 'score_sale_t2'` before anything is written. A loud failure sitting on
+top of a silent one.
+
+**Not fixed.** The correct behaviour is arguable — refuse to score, or score and
+label the degradation — and choosing between them is a design decision about what
+the fallback tier is for, not a cleanup. Recorded here, and in PHASE7_REVIEW §5,
+as the highest-priority defect in the repository.
+
+---
+
 ## Verdict
 
 **The project is complete, with the two objections in §7 standing.**

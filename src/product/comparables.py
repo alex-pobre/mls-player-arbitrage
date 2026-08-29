@@ -155,14 +155,14 @@ def find(cfg: Config, panel: pd.DataFrame, player_id: str, season: int,
         rows.append({
             "player_name": row.get("player_name"),
             "season": int(row["season"]),
-            "age": _number(row.get("age_at_league_year_end")),
+            "age": to_number(row.get("age_at_league_year_end")),
             "position": row.get("general_position"),
-            "minutes": _number(row.get("minutes_played")),
-            "compensation_usd": _number(row.get("guaranteed_compensation")),
-            "market_value_eur": _number(row.get("market_value_eur")),
+            "minutes": to_number(row.get("minutes_played")),
+            "compensation_usd": to_number(row.get("guaranteed_compensation")),
+            "market_value_eur": to_number(row.get("market_value_eur")),
             "distance": round(float(distance.loc[index]), 3),
             # What happened next -- the half that makes this worth showing.
-            "subsequent_log_mv_growth": _number(row.get("obs_log_mv_growth"), 4),
+            "subsequent_log_mv_growth": to_number(row.get("obs_log_mv_growth"), 4),
             "subsequent_value_multiple": (
                 round(float(np.exp(row["obs_log_mv_growth"])), 2)
                 if pd.notna(row.get("obs_log_mv_growth")) else None),
@@ -177,7 +177,7 @@ def find(cfg: Config, panel: pd.DataFrame, player_id: str, season: int,
         "target": {"player_name": target.get("player_name"),
                    "season": int(season),
                    "position": target.get("general_position"),
-                   "age": _number(target.get("age_at_league_year_end"))},
+                   "age": to_number(target.get("age_at_league_year_end"))},
         "comparables": rows,
         "eligible_pool": int(len(pool)),
         "seasons_drawn_from": sorted({r["season"] for r in rows}),
@@ -204,7 +204,12 @@ def find(cfg: Config, panel: pd.DataFrame, player_id: str, season: int,
     }
 
 
-def _number(value, digits: int = 2):
+def to_number(value, digits: int = 2):
+    """A rounded float, or None where the value is missing.
+
+    Public because `scouting` needs the same conversion, and two copies of a
+    one-line helper is how two copies of a longer one starts.
+    """
     return None if pd.isna(value) else round(float(value), digits)
 
 

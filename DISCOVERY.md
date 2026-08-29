@@ -545,6 +545,15 @@ notebooks/           exploration and presentation only
 tests/
 ```
 
+**Divergence recorded at the Phase 7 cleanup.** `src/visualization/` was never
+populated. Every chart and the dashboard itself were built in `src/product/`
+instead, alongside the scouting layer and the comparables that feed them, because
+the visual layer turned out to be inseparable from the reporting layer it
+presents. The empty package was removed rather than left as a stub. `notebooks/`
+was likewise never created; exploration happened in
+`scripts/discovery/probe_sources.py`, which is committed and reproduces every
+figure in this document.
+
 ### 3.3 Data model
 
 | Table | Grain | Key source |

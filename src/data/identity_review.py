@@ -49,11 +49,10 @@ import copy
 import datetime as dt
 import json
 import math
-from pathlib import Path
 
 import pandas as pd
 
-from src.data.identity import ACCEPTED_AUTO, build_identity_map
+from src.data.identity import build_identity_map
 from src.utils.config import Config, load_config
 from src.utils.logging import get_logger
 from src.utils import jsonio
