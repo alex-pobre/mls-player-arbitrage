@@ -1557,6 +1557,167 @@ before the result, so it is available whichever way the numbers fall.
 
 ---
 
+## 20. Phase 6b results — post-hoc exploration
+
+`python -m src.evaluation.growth_target` and the Phase 6 chain re-run with the
+Part A signals in the panel → `reports/business_evaluation.md` §5.
+
+**Everything in this section is post-hoc.** §17 stands as written, no Phase 6
+verdict has been recomputed, and §17.2's resolver filters on `phase == "6"` so a
+signal below cannot decide a pre-registered verdict in either direction.
+
+### 20.1 Part A — two of three signals carry nothing
+
+Against the primary age-controlled baseline, linear family, five outcomes each:
+
+| Signal | Best outcome | Increment | Folds + | Direction | Verdict |
+| --- | --- | ---: | :---: | :---: | --- |
+| `age_curve_deviation` | market-value growth | **+0.0318** | 4/4 | 4/4 | PASS, material |
+| `playing_time_growth` | compensation growth | +0.0074 | 3/5 | 5/5 | WEAK, immaterial |
+| `trajectory_signal` | market-value growth | +0.0021 | 2/4 | 4/4 | WEAK, immaterial |
+
+**Trajectory and playing-time growth carry nothing that survives inspection.**
+Every increment is below the 0.01 materiality line, most are WEAK rather than
+PASS, and both turn *negative* under the tree family — `trajectory_signal`
+reaches −0.016 on market-value growth there. Improvement in production, and
+growth in minutes, are not information about future appreciation that the price
+and the age do not already carry.
+
+**`age_curve_deviation` is the strongest post-hoc signal found**, and at +0.0318
+on market-value growth it is three times what `comp_residual` manages against
+the same baseline (+0.0105), with the direction correct in every fold on every
+outcome it passes. That is the one genuinely encouraging result in 6b, and it
+comes with two qualifications that are not small: it does not survive a change of
+model family (tree: +0.0154, WEAK, and negative on two outcomes), and it fails
+materially on transfer fee given a sale, where there is one scoreable fold.
+
+### 20.2 The dissociation worth more than any of the three
+
+`age_curve_deviation` has the **largest nested increment** of the three signals
+and the **worst backtest outcome** of any strategy in the phase except buying the
+most expensive players.
+
+| Strategy | Nested increment | Backtest median log growth | Mean age selected |
+| --- | ---: | ---: | ---: |
+| `age_curve_deviation` | **+0.0318** | **−0.141** | 27.0 |
+| `playing_time_growth` | +0.0043 | +0.244 | 26.0 |
+| `trajectory_signal` | +0.0021 | +0.180 | 26.0 |
+| `cheapest`, for scale | — | +0.876 | 22.7 |
+
+Ranking on the ageing-curve deviation alone selects 27-year-olds who are
+outperforming their curve, and 51% of that portfolio loses value over the two
+years. The signal is real *at the margin* — it adds information to a model that
+already holds price and age — and it is a bad ordering *on its own*, because
+what it selects for is not what a club is buying.
+
+This is Phase 6's lesson restated with a signal that makes it unmissable: a
+nested increment and a portfolio outcome answer different questions, and the
+second is the one a recruitment decision runs on. A project that reported only
+the first would have concluded that the ageing-curve deviation was 6b's success.
+
+### 20.3 Who these signals cannot see
+
+Both composites difference against a previous season, so they are null in a
+player's **first observed MLS season**:
+
+| Signal | Coverage | Missing rows | Of which first-season | Mean age scored vs missing |
+| --- | ---: | ---: | ---: | --- |
+| `trajectory_signal` | 76% | 779 | **100%** | 27.9 vs 25.7 |
+| `playing_time_growth` | 76% | 779 | **100%** | 27.9 vs 25.7 |
+| `age_curve_deviation` | 82% | 583 | 28% | 27.3 vs 28.0 |
+
+**A trajectory signal cannot see the newest arrivals**, who are 2.2 years younger
+than the players it can see and are much of the group a recruitment tool exists
+to find. That is a property of the signal class on this data, not of the
+implementation: there is no previous season to difference against, and no amount
+of engineering creates one. `age_curve_deviation` is largely free of it, needing
+only a current observation, which is a further point in its favour.
+
+### 20.4 Part B — the growth target, and the expectation that held
+
+§19.2 recorded in advance that R² would fall. It did, on every specification —
+and the margin over the target's own naive baseline more than doubled.
+
+| Target | Best model | R² | Naive baseline | **Margin** | Folds + | Target SD |
+| --- | --- | ---: | ---: | ---: | :---: | ---: |
+| `level` | LightGBM | 0.7145 | 0.6077 | +0.1068 | 5/5 | 0.896 |
+| `growth` | LightGBM | 0.4209 | 0.2092 | **+0.2116** | 5/5 | 0.629 |
+| `growth_residual` | LightGBM | 0.2531 | **−0.0318** | **+0.2849** | 5/5 | 0.551 |
+| `cohort_growth` | LightGBM | 0.3108 | 0.1487 | +0.1622 | 5/5 | 0.582 |
+
+**The fitted slope of T+2 compensation on T compensation is 0.75–0.78, not 1**,
+stable across all five folds. That single number explains why both `growth` and
+`growth_residual` were worth building: fixing the slope at 1 leaves a systematic
+function of the current salary inside the target, and its naive baseline stays at
+0.209. Fitting the slope removes it, and the baseline collapses to −0.032 —
+worse than predicting the mean, which is what a genuinely de-persisted target
+should do to a previous-salary bar.
+
+`cohort_growth` sits between them. Subtracting an age-and-position cohort median
+removes league inflation and the standard young-player contract path, but it
+does not remove the level effect that the fitted slope does, so its baseline
+stays at 0.149.
+
+### 20.5 Part C — the comparison is the finding (§19.3)
+
+The level target's R² of 0.715 and the growth-residual target's 0.253 are not two
+measurements of model quality. They are one measurement of how much of each
+target was already known.
+
+**Knowing a player's current salary explains 61% of his salary two years later
+and none of his salary growth** — same players, same features, same folds. That
+is the demonstration. The persistence Phase 5 flagged from DISCOVERY §8.2 was
+never a nuisance the model overcame; it was most of what the level target's R²
+was made of, and **+0.107 was always what was being learned.**
+
+Restating both results in the comparable unit:
+
+- level target: the model beats "know his current salary" by **+0.107**;
+- growth-residual target: the model beats the same bar by **+0.285**.
+
+The second is the better model on the same data, and it scores less than half
+the R². §19.2 was written so that sentence could be made without it looking like
+a rescue.
+
+**What this does not change.** The growth target is a better *specification*, not
+a new capability. It does not touch the Phase 6 gate result, whose backtest ran
+on market-value growth and not on compensation at all; it does not make the
+undervaluation signal larger; and a 0.285 margin on a target with a standard
+deviation of 0.55 log points is still a modest quantity. It is recommended for
+Phase 7 as the Track 1 target because it makes the reported number mean what a
+reader will assume it means, which the level target did not.
+
+### 20.6 What data would change the answer
+
+Informed by which signal came closest (`age_curve_deviation`, and it is the one
+needing no previous season) and by what the growth target showed (the binding
+constraint is signal, not target specification).
+
+| Unavailable source | What it would most plausibly move | Why, specifically |
+| --- | --- | --- |
+| **Defensive and progressive counting stats** — tackles, interceptions, progressive carries and passes, pressures | `age_curve_deviation` and `trajectory_signal`, most of all for defenders | ASA's `goals added` is the only broad measure here, and §4.7 already showed the score orders centre-backs *better* than wingers (0.62 vs 0.46) on a feature set with almost no defensive counting. The ageing curve is fitted on `ga_total_p90`, so for a centre-back it is a curve through a thin proxy. This is the single largest gap and the one most likely to make trajectory work, because production deltas for a defender are currently near-noise |
+| **Contract history** — signing date, length, option years, expiry | The growth target and `comp_residual`, decisively | A salary jumps when a contract is renegotiated, not when performance changes, and the T+2 horizon straddles a typical MLS contract cycle. Contract year would explain a large share of the compensation growth that the model is currently attributing to player characteristics — it might *shrink* the +0.285 margin, and that would be the correct answer rather than a worse one. It is also the most direct route to separating "underpaid" from "recently signed" |
+| **Roster designations** — DP, U22, TAM, homegrown, international slot | `comp_residual`'s direction, and the age confound behind it | Phase 6 found overpaid players appreciate, and Phase 6b's age control explains most of it. A DP flag and a U22 flag would explain much of the rest directly: a U22 player is *structurally* paid below his performance and *structurally* likely to be sold. §6 derives proxies for two of these and labels them `_estimated`; the real designations would turn a confound into a feature |
+| **Injury and availability data** | `playing_time_growth`, which is currently uninterpretable | Minutes fall for two unrelated reasons — a club's judgement and a hamstring — and this data cannot tell them apart. That is the most likely reason the signal is null: it is a mixture of the most informative variable available and pure noise, in unknown proportion. Separating them is a prerequisite for the signal, not an improvement to it |
+| **Transfer fees paid, for incoming players** | The backtest, and every ROI claim currently forbidden | Brief §29's prohibition binds only because acquisition cost is unobserved. With it, "simulated value creation" becomes an actual return and the budget constraint becomes real rather than a compensation stand-in |
+
+**The ranking is deliberate.** Counting stats first because they would improve the
+one signal that worked and the one that is closest to working. Contract history
+second because it is the most likely to *reduce* a headline number, and a project
+whose data wishlist is ordered by how much each item would flatter it is not a
+wishlist. Injury data is placed where it is because it does not add a signal — it
+makes an existing one interpretable, which is a different and less exciting kind
+of gain.
+
+**What would not help.** More seasons of the same columns. The constraint Phase 5
+identified and Phase 6b confirms is information, not sample size: the growth
+target changed the specification and the increment stayed modest, three new
+signals found essentially nothing, and the one that found something did not
+survive a change of model family. Another five seasons would narrow the
+intervals around the same conclusion.
+
+---
+
 ## Reproduction
 
 ```
@@ -1586,6 +1747,7 @@ python -m src.evaluation.undervaluation       # the section 17.1 signal test
 python -m src.evaluation.opportunity          # the score, and who it can score
 python -m src.evaluation.backtest             # brief section 29
 python -m src.evaluation.robustness           # brief sections 34 and 48
+python -m src.evaluation.growth_target        # Phase 6b Part B, POST-HOC
 python -m src.evaluation.report               # -> reports/business_evaluation.md
 pytest
 ```
