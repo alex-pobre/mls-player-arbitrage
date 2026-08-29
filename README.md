@@ -147,7 +147,7 @@ python -m src.features.salary_contamination      # brief §32 diagnostic
 python -m src.features.target_power              # run BEFORE choosing a threshold
 python -m src.features.build_model_frame         # features + targets
 python -m src.features.registry                  # regenerates the two audits
-pytest                                           # 241 tests
+pytest                                           # 248 tests
 ```
 
 ASA-only tier (no Transfermarkt):

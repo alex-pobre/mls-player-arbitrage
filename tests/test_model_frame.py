@@ -242,6 +242,36 @@ class TestTargetsMeanWhatTheySay:
         expected = implied >= multiple * base
         assert (expected == pop["target_comp_doubled_t2"].astype(bool)).all()
 
+    def test_built_targets_agree_with_the_panels_observability_flags(
+            self, frame) -> None:
+        """Two independent code paths, one answer.
+
+        Phase 3's panel decided whether an outcome COULD be observed, without
+        building it. Phase 4 built it. They share no code, so exact agreement is
+        evidence rather than tautology — and a disagreement would mean one of
+        them is wrong about what the snapshot contains.
+        """
+        for k in (2, 3):
+            reached = frame[frame[f"horizon_reached_t{k}"].astype(bool)]
+            for flag, target in ((f"comp_target_observable_t{k}", f"target_log_comp_t{k}"),
+                                 (f"mv_target_observable_t{k}", f"target_log_mv_t{k}")):
+                observable = reached[flag].fillna(False).astype(bool)
+                built = reached[target].notna()
+                assert (observable == built).all(), {
+                    "flag": flag,
+                    "observable_but_not_built": int((observable & ~built).sum()),
+                    "built_but_not_observable": int((~observable & built).sum()),
+                }
+
+    def test_monetary_targets_are_on_a_log_scale_and_positive(self, frame) -> None:
+        """A log1p target that comes out negative means a negative amount of
+        money reached it."""
+        for col in ("target_log_comp_t2", "target_log_comp_t3",
+                    "target_log_mv_t2", "target_log_mv_t3"):
+            values = frame[col].dropna()
+            assert len(values) > 100
+            assert (values > 0).all(), col
+
     def test_targets_are_never_imputed(self, frame) -> None:
         """Every target has real missingness. A fully populated one would mean
         somebody filled it in."""
