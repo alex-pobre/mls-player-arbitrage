@@ -107,11 +107,20 @@ folds.** Gradient boosting beats both regularised linear families everywhere,
 and on the compensation track it is the *only* family that clears the
 pre-registered bar.
 
-| Target | Naive bar | LightGBM | Margin | Folds beaten |
+| Target | Naive bar | LightGBM | **Margin — the headline** | Folds beaten |
 | --- | ---: | ---: | ---: | --- |
-| Compensation at T+2 (R²) | 0.608 | **0.715** | +0.107 | 5/5 |
-| Market value at T+2 (R²) | 0.361 | **0.638** | +0.277 | 5/5 |
-| Any fee-bearing sale (AUC) | 0.702 | **0.775** | +0.074 | 5/5 |
+| Compensation at T+2 (R²) | 0.608 | 0.715 | **+0.107** | 5/5 |
+| Market value at T+2 (R²) | 0.361 | 0.638 | **+0.277** | 5/5 |
+| Any fee-bearing sale (AUC) | 0.702 | 0.775 | **+0.074** | 5/5 |
+
+**The margin is the result; the level is not, and on Track 1 the level is close
+to uninformative.** Compensation at T+2 is a mechanically persistent target —
+contracts, raises and options tie it to the salary already known — and 94% of
+the Track 1 model comes from one feature family, which scores 0.670 on its own
+against a full-model 0.715. Knowing only the player's current price already
+reaches 0.608. So an R² of 0.715 is not evidence that the model understands
+players; **+0.107** is what it adds beyond the price, and it is that figure this
+document defends. It is not a large margin and is not described as one.
 
 Ridge and elastic net score 0.579 and 0.588 on compensation, against a bar of
 0.608 — an 83-feature linear model worth slightly LESS than one variable. That
@@ -121,19 +130,21 @@ reported as a failure of those families rather than smoothed into an average.
 ## 6. Temporal validation results
 
 Five expanding-window folds, 2019–2023. **No target shows a material trend
-across folds** — the largest implied movement over the panel is 0.043 of R²,
+across folds** — the largest implied movement over the panel is 0.038 of R²,
 below the 0.05 threshold at which a slope is worth the word. The Phase 4 gate
 blocked on a coverage confound that would have made a fold trend
 uninterpretable; the answer is that there is no trend for it to contaminate, and
 none is claimed.
 
 Track 2's fold-to-fold movement additionally reverses sign once folds are
-matched on label coverage (−0.011 → +0.001), which is a second reason not to
-read anything into it.
+matched on label coverage (−0.0094 → +0.0025 per season), which is a second
+reason not to read anything into it.
 
-**Interval calibration.** Track 1 covers 79.6% at a nominal 80% and 90.0% at
-90%, on 5 of 5 folds. Track 2 covers 76.8% and 88.2%, on 4 of 5. Both are
-calibrated. Both are wide: a 90% Track 1 interval spans a factor of 4.5.
+**Interval calibration.** Track 1 covers 78.4% at a nominal 80% and 89.7% at
+90%, on 5 of 5 folds. Track 2 covers 77.9% and 88.4%, on 4 of 5. Both are
+calibrated. Both are wide: a 90% Track 1 interval spans a factor of 4.6 —
+$235k to $1.1m on a $500k player, which is calibrated and nearly unusable for a
+recruitment decision. That is a finding, not a footnote.
 
 Fold-level results are reported individually in
 `reports/model_performance.md`, with label coverage in the same row as every

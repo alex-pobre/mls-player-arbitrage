@@ -114,6 +114,43 @@ recognises. Whether the two agree is itself a required deliverable.
 
 ---
 
+## What the models do, stated as a margin
+
+Five expanding-window rolling-origin folds, 2019–2023. LightGBM on all three
+targets; ridge and elastic net fail the compensation bar and are reported
+failing it.
+
+| Target | Naive bar | Best model | **Margin — the headline** | Beats bar |
+| --- | ---: | ---: | ---: | :---: |
+| Compensation at T+2 (R²) | 0.608 | 0.715 | **+0.107** | 5/5 |
+| Market value at T+2 (R²) | 0.361 | 0.638 | **+0.277** | 5/5 |
+| Any fee-bearing sale by T+2 (AUC) | 0.702 | 0.775 | **+0.074** | 5/5 |
+
+**The right-hand column is the result. The level column is not, and on
+compensation the level is close to uninformative.** That target is mechanically
+persistent — contracts, raises and options tie next year's salary to the one
+already known — and 94% of the compensation model comes from a single feature
+family, which scores 0.670 alone against a full model of 0.715. Knowing nothing
+but the player's current price already reaches 0.608. So **+0.107** is what the
+model adds, and that is the claim. It is not a large margin and is not described
+as one, here or anywhere else in this repository.
+
+Two more results that a reader should have before the rest:
+
+- **Prediction intervals are calibrated and nearly unusable.** A 90%
+  compensation interval covers 89.7% empirically and spans a factor of **4.6** —
+  $235k to $1.1m on a $500k player. Both halves of that sentence are the
+  finding.
+- **The sale classifier ranks and does not measure.** AUC 0.775 is a usable
+  ordering; a Brier skill of +0.041 over the base rate means the probabilities
+  attached to it are not probabilities. It is used as a rank and never as a
+  percentage.
+
+Per-fold tables, with label coverage in the same row as every metric, are in
+[`reports/model_performance.md`](reports/model_performance.md).
+
+---
+
 ## Running it
 
 Requires **Python 3.12** (pinned deliberately — SHAP/LightGBM/CatBoost wheel

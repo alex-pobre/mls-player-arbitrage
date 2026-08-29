@@ -103,11 +103,23 @@ Expanding-window rolling-origin validation, five scored folds (2019–2023).
 Hyperparameters chosen inside each training fold. Full per-fold tables in
 `reports/model_performance.md`.
 
-| Target | Naive bar | Best model | Margin | Beats bar |
+| Target | Naive bar | Best model | **Margin — the headline** | Beats bar |
 | --- | ---: | ---: | ---: | --- |
-| Compensation at T+2 (R²) | 0.608 | **0.715** LightGBM | +0.107 | 5/5 folds |
-| Market value at T+2 (R²) | 0.361 | **0.638** LightGBM | +0.277 | 5/5 folds |
-| Any fee-bearing sale, 2 years (AUC) | 0.702 | **0.775** LightGBM | +0.074 | 5/5 folds |
+| Compensation at T+2 (R²) | 0.608 | 0.715 LightGBM | **+0.107** | 5/5 folds |
+| Market value at T+2 (R²) | 0.361 | 0.638 LightGBM | **+0.277** | 5/5 folds |
+| Any fee-bearing sale, 2 years (AUC) | 0.702 | 0.775 LightGBM | **+0.074** | 5/5 folds |
+
+**Read the margin column, not the level column, and this is most important on
+Track 1.** An R² of 0.715 on compensation at T+2 is close to uninformative on
+its own: the target is mechanically persistent — contracts, raises and options
+tie next year's salary to this year's — and 94% of the model comes from one
+feature family, the monetary block, which scores 0.670 by itself. The naive
+"know only his current price" bar already reaches 0.608. What the model adds
+beyond the price is **+0.107**, and that is the number that means something.
+
+The same caution applies less sharply to Track 2, where the bar is far weaker
+(0.361) because a valuation two years out has moved much more than a salary
+has — which is why the dual-track design earns its keep.
 
 **Regularised linear models do not clear the Track 1 bar** — ridge 0.579 and
 elastic net 0.588 against a bar of 0.608, beating it in 2 of 5 folds. On that
@@ -116,15 +128,17 @@ which is what DISCOVERY §8.2 predicted from compensation's mechanical
 persistence.
 
 **Prediction intervals are calibrated and wide.** Split conformal: Track 1
-covers 79.6% at a nominal 80% and 90.0% at 90%; Track 2 covers 76.8% and 88.2%.
-A calibrated 90% interval on Track 1 spans a factor of **4.5** — for a $500k
-player, roughly $240k to $1.1m. Honest, and not precise. Say both.
+covers 78.4% at a nominal 80% and 89.7% at 90%, on 5 of 5 folds; Track 2 covers
+77.9% and 88.4%, on 4 of 5. A calibrated 90% interval on Track 1 spans a factor
+of **4.6** — for a $500k player, roughly $235k to $1.1m. Honest, and not
+precise. Say both.
 
 **The classifier's probabilities are not calibrated.** AUC 0.775 means the
-ordering is good; Brier skill of +0.042 over the base rate and calibration gaps
-to 26pp mean the numbers attached to that ordering are not probabilities.
-Isotonic recalibration halves the gap and leaves the ranking untouched. **Use it
-to rank a shortlist, not to quote a percentage.**
+ordering is good; Brier skill of +0.041 over the base rate and a calibration gap
+reaching 0.180 mean the numbers attached to that ordering are not probabilities.
+Isotonic recalibration doubles the skill to +0.084 and narrows the worst gap to
+0.159 — an improvement, not a fix — and, being monotone, leaves the ranking
+untouched. **Use it to rank a shortlist, not to quote a percentage.**
 
 ### Historical performance detail
 
@@ -132,7 +146,7 @@ Fold-level results are reported individually in `reports/model_performance.md`,
 never only as a mean, with label coverage in the same row as every metric.
 
 **No target shows a material fold trend.** The largest implied movement across
-the panel is 0.043 of R², below the threshold at which a slope is worth the
+the panel is 0.038 of R², below the threshold at which a slope is worth the
 word, so no claim is made that the model is improving or degrading over time.
 Track 2's apparent movement additionally reverses sign once folds are matched on
 label coverage, which is a second reason not to read it.
