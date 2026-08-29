@@ -288,3 +288,152 @@ class TestBuiltScoutingReports:
             assert report["comparables"]["found"] in (True, False)
             assert len(report["data_limitations"]) >= 2
             assert len(report["scouting_questions"]) >= 3
+
+
+# --------------------------------------------------------------------------
+# the dashboard -- brief §39, METHODOLOGY §23.1 and §23.2
+# --------------------------------------------------------------------------
+
+DASHBOARD = cfg.path("reports") / "dashboard.html"
+
+requires_dashboard = pytest.mark.skipif(
+    not DASHBOARD.exists(),
+    reason="dashboard not built -- run python -m src.product.dashboard",
+)
+
+
+def _board_section() -> str:
+    """Only the Opportunity Board, so 'it is elsewhere on the page' cannot pass."""
+    text = DASHBOARD.read_text(encoding="utf-8")
+    return text.split("<section id='board'")[1].split("</section>")[0]
+
+
+@requires_dashboard
+class TestTheBoardCarriesItsOwnCaveats:
+    """§23.1. The person who most needs the caveat is the person least likely to
+    open a methodology tab, so the caveats are rendered into the board itself
+    and these tests fail if a later edit moves them."""
+
+    def test_the_detection_floor_is_on_the_board(self) -> None:
+        board = _board_section()
+        assert "0.54" in board and "72%" in board
+        assert "+0.04" in board
+
+    def test_the_interval_width_is_on_the_board(self) -> None:
+        board = _board_section()
+        assert "4.6" in board and "8.7" in board
+
+    def test_the_weighting_sensitivity_is_on_the_board(self) -> None:
+        board = _board_section()
+        assert "0.96" in board and "0.38" in board
+
+    def test_the_caveats_precede_the_table(self) -> None:
+        """Below the ranking is not the same as with it."""
+        board = _board_section()
+        assert board.index("0.54") < board.index("<table"), (
+            "the disclosures must come before the table a reader scans")
+
+    def test_the_churn_table_names_players_not_just_a_coefficient(self) -> None:
+        """§23.2: '0.38 overlap' is a number a reader nods at; 'eleven of these
+        twenty are not in the list under an equal weighting' is not."""
+        board = _board_section()
+        assert "Players it drops" in board and "Players it adds" in board
+
+
+@requires_dashboard
+class TestTheDashboardDoesNotOverclaim:
+    def test_the_forbidden_phrasing_appears_only_inside_its_own_negation(self) -> None:
+        """§23.7 forbids "no undervaluation signal was found". Checked as a
+        claim rather than a string, because the correct framing necessarily
+        quotes the incorrect one in order to reject it."""
+        text = DASHBOARD.read_text(encoding="utf-8").lower()
+        index = 0
+        while True:
+            index = text.find("no undervaluation signal", index)
+            if index == -1:
+                break
+            window = text[max(0, index - 60):index]
+            assert "not that" in window or "is not" in window, (
+                f"unqualified use of the forbidden phrasing near: "
+                f"{text[max(0, index - 60):index + 60]!r}")
+            index += 1
+
+    def test_no_sale_probability_is_shown_as_a_percentage(self) -> None:
+        """§17.3 — the classifier ranks and does not measure."""
+        board = _board_section()
+        assert "Sale decile" in board
+        assert "breakout probability" not in board.lower()
+
+    def test_the_board_flags_rows_the_model_serves_poorly(self) -> None:
+        board = _board_section()
+        for flag in ("first MLS season", "interval uninformative"):
+            assert flag in board
+
+    def test_the_board_states_who_it_could_not_rank_at_all(self) -> None:
+        """§23.3. A player without a market valuation is not at the bottom of
+        this ranking -- he is not in it, because three of the score's five
+        components need one. Omission is a selection the reader cannot see, so
+        the board has to name it. The `no valuation` row flag can never fire on
+        the board for exactly this reason, which is why the count is the test."""
+        board = _board_section()
+        assert "cannot appear on this board at all" in board
+        assert "systematically cheaper" in board
+
+    def test_the_overview_states_the_result_at_the_required_precision(self) -> None:
+        text = DASHBOARD.read_text(encoding="utf-8")
+        overview = text.split("<section id='overview'")[1].split("</section>")[0]
+        assert "could not have detected one of useful size" in overview
+        assert "bounds the effect from above" in overview
+
+
+@requires_dashboard
+class TestDisclosuresCannotDriftFromTheAnalysis:
+    """The three numbers live in config so the dashboard and the documents cite
+    one source. This is what stops that source going stale."""
+
+    @staticmethod
+    def _read(name: str) -> dict:
+        return json.loads((cfg.path("reports") / name).read_text(encoding="utf-8"))
+
+    def test_the_detection_floor_matches_the_computed_one(self) -> None:
+        d = cfg.require("evaluation", "product", "disclosures")
+        floor = self._read("detection_floor.json")["headline"]
+        assert d["detection_floor_log_points"] == pytest.approx(
+            floor["mde_log_points"], abs=0.005)
+        assert d["detection_floor_pct_end_value"] == pytest.approx(
+            floor["mde_pct_end_value"], abs=1.0)
+        assert d["observed_edge_vs_cheapest"] == pytest.approx(
+            floor["observed_difference"], abs=0.005)
+
+    def test_the_interval_widths_match_the_model_results(self) -> None:
+        d = cfg.require("evaluation", "product", "disclosures")
+        results = self._read("model_results.json")["by_target"]
+        comp = results["target_log_comp_t2"]["uncertainty"]["summary"]
+        mv = results["target_log_mv_t2"]["uncertainty"]["summary"]
+        assert d["interval_multiple_comp_90"] == pytest.approx(
+            comp["90_constant_width"]["median_width_as_multiple"], abs=0.05)
+        assert d["interval_multiple_mv_90"] == pytest.approx(
+            mv["90_constant_width"]["median_width_as_multiple"], abs=0.05)
+
+    def test_the_overlap_figures_match_the_robustness_report(self) -> None:
+        d = cfg.require("evaluation", "product", "disclosures")
+        families = self._read("robustness.json")["verdict"]["by_family"]
+        assert d["overlap_input_noise"] == pytest.approx(
+            families["input_noise"]["mean_overlap"], abs=0.02)
+        assert d["overlap_weighting"] == pytest.approx(
+            families["weighting"]["mean_overlap"], abs=0.02)
+
+
+@requires_dashboard
+class TestDashboardStructure:
+    def test_every_page_the_brief_asks_for_is_present(self) -> None:
+        text = DASHBOARD.read_text(encoding="utf-8")
+        for page in ("overview", "board", "profile", "map", "development",
+                     "performance", "explain", "comparables", "methodology"):
+            assert f"<section id='{page}'" in text, page
+
+    def test_player_names_are_escaped(self) -> None:
+        """Names come from a third-party dataset and land in HTML."""
+        source = (ROOT / "src" / "product" / "dashboard.py").read_text(encoding="utf-8")
+        assert "html.escape" in source
+        assert "import html" in source
