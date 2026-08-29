@@ -2041,5 +2041,7 @@ python -m src.evaluation.growth_target        # Phase 6b Part B, POST-HOC
 python -m src.evaluation.power                # Phase 6c Part 1, POST-HOC
 python -m src.evaluation.coverage             # Phase 6c Part 2, POST-HOC
 python -m src.evaluation.report               # -> reports/business_evaluation.md
+python -m src.product.scouting                # -> reports/scouting_reports.json
+python -m src.product.dashboard               # -> reports/dashboard.html
 pytest
 ```

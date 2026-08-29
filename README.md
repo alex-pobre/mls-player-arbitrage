@@ -381,8 +381,11 @@ counted, excluded from both the feature and target sides, and reported.
 | [LEAKAGE_AUDIT.md](LEAKAGE_AUDIT.md) | *Generated.* Structural defences, column-level audit, monetary audit (§20) |
 | [DATA_DICTIONARY.md](DATA_DICTIONARY.md) | *Generated.* Every column of both tables, the identity map's per-tier error rates, and every field deliberately excluded |
 | [MODEL_CARD.md](MODEL_CARD.md) | Intended use, inputs, limitations — written before the model, on purpose |
-| [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) | The findings so far, and what is still pending |
-| [PHASE2_REVIEW.md](PHASE2_REVIEW.md) · [PHASE3_REVIEW.md](PHASE3_REVIEW.md) · [PHASE4_REVIEW.md](PHASE4_REVIEW.md) · [PHASE5_REVIEW.md](PHASE5_REVIEW.md) | Gate reviews |
+| [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) | The findings, opening with what the evaluation could and could not have detected |
+| [DECISION_FRAMEWORK.md](DECISION_FRAMEWORK.md) | Brief §38's seven questions, each answered with what the evidence behind it is worth |
+| [SCOUTING_FRAMEWORK.md](SCOUTING_FRAMEWORK.md) | How to read a player report, what the model saw, and what it needs a human to find out |
+| [FINAL_REVIEW.md](FINAL_REVIEW.md) | The brief §51 mock professional review, six reviewers, with the objections that stand |
+| [PHASE2_REVIEW.md](PHASE2_REVIEW.md) · [PHASE3_REVIEW.md](PHASE3_REVIEW.md) · [PHASE4_REVIEW.md](PHASE4_REVIEW.md) · [PHASE5_REVIEW.md](PHASE5_REVIEW.md) · [PHASE6_REVIEW.md](PHASE6_REVIEW.md) · [PHASE6B_REVIEW.md](PHASE6B_REVIEW.md) · [PHASE6C_REVIEW.md](PHASE6C_REVIEW.md) · [PHASE7_REVIEW.md](PHASE7_REVIEW.md) | Gate reviews |
 | [PROJECT_BRIEF.md](PROJECT_BRIEF.md) | Original specification |
 | `reports/prediction_date_validation.md` | Generated: the four-calendar validation |
 | `reports/identity_review.md` | Generated: per-tier match error rates, and the accept policy they set |
@@ -394,9 +397,9 @@ counted, excluded from both the feature and target sides, and reported.
 | `reports/data_quality.md` | Generated: 23 checks, coverage, missingness |
 | `reports/survivorship_analysis.md` | Generated: exit rates, selection bias |
 | `reports/mlspa_verification.md` | Generated: ASA vs MLSPA reconciliation |
-
-Still to come: `SCOUTING_FRAMEWORK.md`, `DECISION_FRAMEWORK.md`,
-`FINAL_REVIEW.md`.
+| `reports/business_evaluation.md` | Generated: the backtest, the signal tests, the Opportunity Score, robustness, and the detection floor |
+| `reports/dashboard.html` | Generated: the nine-page dashboard. Open it in a browser — no server needed |
+| `reports/scouting_reports.json` | Generated: per-player §37 reports for the current shortlist |
 
 ---
 
@@ -412,7 +415,7 @@ Still to come: `SCOUTING_FRAMEWORK.md`, `DECISION_FRAMEWORK.md`,
 | 6 | Backtest, undervaluation signal, Opportunity Score | ✅ complete |
 | 6b | Post-hoc: three further §31 signals, and a growth target | ✅ complete |
 | 6c | Post-hoc: the detection floor, and the first-season coverage gap | ✅ complete |
-| 7 | Dashboard, scouting layer, documentation | next |
+| 7 | Dashboard, scouting layer, comparables, explainability, documentation | ✅ complete |
 
 Each phase ends at a gate: build → test → audit → review → stop.
 
