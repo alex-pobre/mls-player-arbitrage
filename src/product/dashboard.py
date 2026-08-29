@@ -216,6 +216,24 @@ def board_table(panel: pd.DataFrame, size: int) -> str:
 # charts
 # --------------------------------------------------------------------------
 
+def _figure_json(figure: dict) -> str:
+    """Serialise a Plotly figure with `allow_nan=False`, deliberately.
+
+    Python's default writes a non-finite float as the bare token `NaN`. That is
+    not JSON, and inside a `<script>` block it is a JavaScript parse error --
+    `Plotly.newPlot` never runs and the chart renders as an empty div with no
+    console message a non-developer would look for. A silently blank chart on a
+    recruitment dashboard is worse than a crash, because a reader assumes there
+    was nothing to plot.
+
+    So a non-finite value raises here, at build time, where it can be fixed.
+    This is the same failure DQ-022 guards for generated JSON documents; the
+    dashboard needs its own guard because its JSON never lands on disk as a
+    document for DQ-022 to scan.
+    """
+    return json.dumps(figure, allow_nan=False)
+
+
 def _plot(fig_json: str, div_id: str) -> str:
     return (f"<div id='{div_id}' style='height:420px'></div>"
             f"<script>Plotly.newPlot('{div_id}',{fig_json});</script>")
@@ -250,7 +268,7 @@ def market_map(panel: pd.DataFrame, size: int) -> str:
         "paper_bgcolor": "white", "plot_bgcolor": "#fafcfe",
         "legend": {"orientation": "h", "y": 1.1},
     }
-    return _plot(json.dumps({"data": traces, "layout": layout}), "marketmap")
+    return _plot(_figure_json({"data": traces, "layout": layout}), "marketmap")
 
 
 def development_curve(panel: pd.DataFrame) -> str:
@@ -261,11 +279,12 @@ def development_curve(panel: pd.DataFrame) -> str:
     median, count = grouped.median(), grouped.count()
     keep = count >= 20
 
+    finite = keep & median.notna()
     traces = [{
         "type": "bar", "name": "Median log market-value growth to T+2",
-        "x": median[keep].index.tolist(), "y": median[keep].round(3).tolist(),
+        "x": median[finite].index.tolist(), "y": median[finite].round(3).tolist(),
         "marker": {"color": ["#2d6a4f" if v > 0 else "#8a3324"
-                             for v in median[keep]]},
+                             for v in median[finite]]},
         "hovertemplate": "age %{x}<br>median growth %{y:.3f}<extra></extra>",
     }]
     layout = {
@@ -274,7 +293,7 @@ def development_curve(panel: pd.DataFrame) -> str:
         "margin": {"l": 70, "r": 20, "t": 30, "b": 60},
         "paper_bgcolor": "white", "plot_bgcolor": "#fafcfe", "showlegend": False,
     }
-    return _plot(json.dumps({"data": traces, "layout": layout}), "development")
+    return _plot(_figure_json({"data": traces, "layout": layout}), "development")
 
 
 # --------------------------------------------------------------------------
