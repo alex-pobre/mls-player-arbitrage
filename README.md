@@ -138,9 +138,10 @@ is itself a deliverable.
    [`reports/survivorship_analysis.md`](reports/survivorship_analysis.md).
 
 2. **Transfer events are scarce.** Across 2015–2026 there are 369 MLS outbound
-   moves with a reported fee and only 47 at or above €5m. The modelled threshold
-   is €1m, n=156, base rate about 2.8%. Higher thresholds appear as distribution
-   context and are not modelled.
+   moves with a reported fee and only 47 at or above €5m. The modelled target is
+   any fee-bearing sale. A €1m threshold, n=193, base rate about 7.1%, is built
+   as an outcome and is MARGINAL on the power check, so no model is fitted to
+   it. Higher thresholds appear as distribution context only.
 
 3. **No transfer type exists.** A zero fee could be a free transfer, a loan, an
    out-of-contract departure or an undisclosed fee. No column separates them.

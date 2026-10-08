@@ -1,14 +1,14 @@
 # MODEL_CARD.md
 
-**Status: Phase 3 of 7. There is no model yet.**
+**Status: complete, 7 of 7 phases. Every performance figure below is out-of-sample.**
 
-This card exists now, unpopulated, because the limitations that will govern how
-the eventual model may be read are already known and measured. Writing them
-down after results exist invites the temptation to soften them. Every section
-headed *Pending* stays empty until the corresponding phase has run; no
-performance figure appears here that has not been produced by committed code.
+This card was first written at Phase 3, before any model existed, because the
+limitations that govern how the model may be read were already known and
+measured. Writing them down after results exist invites the temptation to soften
+them. Results were added as each phase ran; no performance figure appears here
+that has not been produced by committed code.
 
-Last updated: Phase 3 (panel construction, leakage audit, feature registry).
+Last updated: Phase 7 (dashboard, scouting layer, documentation).
 
 ---
 
@@ -76,24 +76,26 @@ club, last season, international caps, ASA's career-season list.
 
 ## Outputs
 
-*Pending — Phase 5 (models).* The targets they will be fitted against exist and
-are built; what follows is what survived the Phase 4 power checks.
+`src.models.train` fits three targets, all at T+2. The other targets built in
+Phase 4 are carried as observed outcomes for the backtest and the signal tests
+and have no fitted model of their own.
 
-| Planned output | Target | Status after Phase 4 |
+| Output | Target | Status |
 | --- | --- | --- |
-| Projected compensation at T+2 / T+3 | `target_log_comp_t2` / `_t3` | Built. 66% / 53% label coverage where the horizon has arrived |
-| Projected market value at T+2 / T+3 | `target_log_mv_t2` / `_t3` | Built. 49% / 43% coverage; T+2 is primary |
-| Breakout probability | `target_comp_doubled_*`, `target_mv_doubled_*` | Built. Base rates 20–36% |
-| Probability of a fee-bearing outbound sale | `target_any_fee_transfer_t2` | Built and **powered** — 425 positives at a 15.6% base rate, every fold passing |
-| Probability of a **€1m+** sale | `target_significant_transfer_t2` | Built, **MARGINAL** — reported only with that verdict attached |
-| Probability of a **€5m+** sale | — | **DROPPED.** Not powered; see Limitations §6 |
-| Fee magnitude given a sale | `target_max_transfer_fee_eur_*` | Built, conditional on a sale — a zero fee and no sale are different states |
-| Opportunity Score | — | Phase 6, every component labelled *observed* / *estimated* / *predicted* / *simulated* / *assumed* |
+| Projected compensation at T+2 | `target_log_comp_t2` | **Modelled.** 66% label coverage where the horizon has arrived |
+| Projected market value at T+2 | `target_log_mv_t2` | **Modelled.** 49% coverage; T+2 is primary |
+| Ordering by likelihood of a fee-bearing outbound sale | `target_any_fee_transfer_t2` | **Modelled**, rank only. 425 positives at a 15.6% base rate, every fold passing the power check |
+| Projected compensation / market value at T+3 | `target_log_comp_t3`, `target_log_mv_t3` | Built, not fitted. 53% / 43% coverage |
+| Breakout | `target_comp_doubled_*`, `target_mv_doubled_*` | Outcome only. Base rates 20–36% |
+| **€1m+** sale | `target_significant_transfer_t2` | Outcome only, **MARGINAL** on the power check |
+| **€5m+** sale | — | **DROPPED.** Not powered; see Limitations §6 |
+| Fee magnitude given a sale | `target_max_transfer_fee_eur_*` | Outcome only, conditional on a sale — a zero fee and no sale are different states |
+| Opportunity Score | — | **Built.** A weighted rank over five components, each labelled *observed* / *estimated* / *predicted*; weights in `config/config.yaml` |
 
-One planned output has already been dropped on a power check rather than
-attempted and quietly caveated. The brief's instruction — *"Do not force
-conclusions when sample sizes are inadequate"* — is binding, and reporting a
-failure is an acceptable outcome.
+One planned output was dropped on a power check rather than attempted and
+quietly caveated. The brief's instruction — *"Do not force conclusions when
+sample sizes are inadequate"* — is binding, and reporting a failure is an
+acceptable outcome.
 
 ---
 
@@ -305,9 +307,9 @@ smallest training fold supports zero predictors at ten events each. **No result
 will be published for a €5m significant-transfer classifier.**
 
 The primary transfer target is *any fee-bearing sale* (425 positives, every fold
-passing). A €1m threshold is retained as a secondary and is reported with its
-MARGINAL verdict — 2 of 5 folds — attached. See
-`reports/transfer_target_power.md`.
+passing). A €1m threshold is built as a secondary target and carried as an
+observed outcome. Its power verdict is MARGINAL — 2 of 5 folds — and no model
+is fitted to it. See `reports/transfer_target_power.md`.
 
 Note also that this target is undefined for a player with no Transfermarkt
 record, and that match coverage rises from 30% (2015) to 87% (2023). The early
